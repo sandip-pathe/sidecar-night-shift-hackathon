@@ -1,0 +1,392 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { redactSecrets } from "../redact.js";
+import {
+  deliverMorningReportWebhook,
+  writeDualMorningReport,
+} from "../report/index.js";
+import { createInitialShiftState } from "../state.js";
+import type {
+  CrashRecoveryEntry,
+  FixedBranch,
+  QuarantineEntry,
+  RunLogPaths,
+  ShiftState,
+  SlopIncident,
+} from "../types.js";
+import { formatLogDate, RunLogger } from "./logger.js";
+import {
+  runOmegaCrewShift,
+  type OmegaCrewRunOptions,
+  type OmegaCrewRunResult,
+} from "./orchestrator.js";
+
+export interface OvernightOptions extends OmegaCrewRunOptions {
+  hours: number;
+  intervalMin: number;
+  maxCycles?: number | undefined;
+  sleep?: ((milliseconds: number) => Promise<void>) | undefined;
+  cycleRunner?:
+    | ((options: OmegaCrewRunOptions) => Promise<OmegaCrewRunResult>)
+    | undefined;
+}
+
+export interface OvernightReportPaths {
+  markdownPath: string;
+  htmlPath: string;
+}
+
+export interface OvernightResult {
+  cyclesRun: number;
+  state: ShiftState;
+  report: OvernightReportPaths;
+  latestReport: OvernightReportPaths;
+  logPaths: RunLogPaths;
+  cycleResults: OmegaCrewRunResult[];
+}
+
+function defaultSleep(milliseconds: number): Promise<void> {
+  return new Promise((resolveSleep) => {
+    setTimeout(resolveSleep, milliseconds);
+  });
+}
+
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
+}
+
+function uniqueBy<T>(items: readonly T[], key: (item: T) => string): T[] {
+  const seen = new Set<string>();
+  const result: T[] = [];
+
+  for (const item of items) {
+    const itemKey = key(item);
+    if (!seen.has(itemKey)) {
+      seen.add(itemKey);
+      result.push(item);
+    }
+  }
+
+  return result;
+}
+
+function aggregateCrashRecovery(
+  states: readonly ShiftState[],
+): CrashRecoveryEntry[] {
+  return uniqueBy(
+    states.flatMap((state) => state.crashRecovery ?? []),
+    (entry) => `${entry.stoppedAt}|${entry.step}|${entry.resumedAt ?? ""}`,
+  );
+}
+
+function aggregateFixedBranches(
+  states: readonly ShiftState[],
+): FixedBranch[] {
+  return uniqueBy(
+    states.flatMap((state) => state.fixedBranches),
+    (fixed) => `${fixed.issueId}|${fixed.branch}|${fixed.commitSha}`,
+  );
+}
+
+function aggregateQuarantine(
+  states: readonly ShiftState[],
+): QuarantineEntry[] {
+  return uniqueBy(
+    states.flatMap((state) => state.quarantined),
+    (entry) => `${entry.issueId}|${entry.reason}`,
+  );
+}
+
+function aggregateSlop(
+  states: readonly ShiftState[],
+): SlopIncident[] {
+  return uniqueBy(
+    states.flatMap((state) => state.slopCaught),
+    (incident) =>
+      `${incident.issueId}|${incident.attempt}|${incident.findings
+        .map((finding) => finding.fingerprint)
+        .join(",")}`,
+  );
+}
+
+function aggregateState(
+  states: readonly ShiftState[],
+  options: OvernightOptions,
+  cyclesRun: number,
+  clock: () => Date,
+  logPaths: RunLogPaths,
+): ShiftState {
+  const first = states[0];
+  const last = states[states.length - 1];
+  const startDate = clock();
+  const startedAt = first?.startedAt ?? startDate.toISOString();
+  const endedAt = clock().toISOString();
+
+  if (first === undefined || last === undefined) {
+    const empty = createInitialShiftState({
+      shiftId: `overnight-${formatLogDate(startDate)}`,
+      repoPath: options.repoPath,
+      model: options.worker === "api" ? "api-worker" : "tirion",
+      now: startedAt,
+    });
+    return {
+      ...empty,
+      updatedAt: endedAt,
+      cyclesRun,
+      crashRecovery: [],
+      flakyTests: [],
+      needsYou: [],
+      tirionExecutions: [],
+      logPaths,
+      overnight: {
+        startedAt,
+        endedAt,
+        hours: options.hours,
+        intervalMin: options.intervalMin,
+        cycles: cyclesRun,
+      },
+    };
+  }
+
+  const initialOpenIssues = first.sonar?.initialOpenIssues;
+  const finalOpenIssues =
+    last.sonar?.finalOpenIssues ?? last.sonar?.initialOpenIssues;
+  const issueDelta =
+    initialOpenIssues === undefined || finalOpenIssues === undefined
+      ? last.sonar?.issueDelta
+      : finalOpenIssues - initialOpenIssues;
+  const sonar =
+    last.sonar === undefined
+      ? undefined
+      : {
+          ...last.sonar,
+          ...(initialOpenIssues === undefined ? {} : { initialOpenIssues }),
+          ...(finalOpenIssues === undefined ? {} : { finalOpenIssues }),
+          ...(issueDelta === undefined ? {} : { issueDelta }),
+        };
+  const totals = states.reduce(
+    (sum, state) => ({
+      tokensIn: sum.tokensIn + state.totals.tokensIn,
+      tokensOut: sum.tokensOut + state.totals.tokensOut,
+      costUsd: sum.costUsd + state.totals.costUsd,
+      memoryHits: sum.memoryHits + state.totals.memoryHits,
+      slopBlocked: sum.slopBlocked + state.totals.slopBlocked,
+    }),
+    {
+      tokensIn: 0,
+      tokensOut: 0,
+      costUsd: 0,
+      memoryHits: 0,
+      slopBlocked: 0,
+    },
+  );
+
+  return {
+    ...last,
+    shiftId: `overnight-${formatLogDate(new Date(startedAt))}`,
+    startedAt,
+    updatedAt: endedAt,
+    cyclesRun,
+    fixedBranches: aggregateFixedBranches(states),
+    quarantined: aggregateQuarantine(states),
+    slopCaught: aggregateSlop(states),
+    totals,
+    ...(sonar === undefined ? {} : { sonar }),
+    crashRecovery: aggregateCrashRecovery(states),
+    flakyTests: Array.from(
+      new Set(states.flatMap((state) => state.flakyTests ?? [])),
+    ),
+    needsYou: Array.from(
+      new Set(states.flatMap((state) => state.needsYou ?? [])),
+    ),
+    tirionExecutions: states.flatMap(
+      (state) => state.tirionExecutions ?? [],
+    ),
+    logPaths,
+    overnight: {
+      startedAt,
+      endedAt,
+      hours: options.hours,
+      intervalMin: options.intervalMin,
+      cycles: cyclesRun,
+    },
+  };
+}
+
+function toCycleOptions(
+  options: OvernightOptions,
+  shiftId: string,
+  runsDir: string,
+  logger: RunLogger,
+  clock: () => Date,
+): OmegaCrewRunOptions {
+  return {
+    repoPath: options.repoPath,
+    runsDir,
+    shiftId,
+    runId: shiftId,
+    maxIssues: options.maxIssues,
+    dryRun: options.dryRun,
+    untilComplete: options.untilComplete,
+    maxHours: options.maxHours,
+    maxCostUsd: options.maxCostUsd,
+    fileFilters: options.fileFilters,
+    ruleFilters: options.ruleFilters,
+    issueIdFilters: options.issueIdFilters,
+    typecheckCommand: options.typecheckCommand,
+    lintCommand: options.lintCommand,
+    testCommand: options.testCommand,
+    timeoutMs: options.timeoutMs,
+    model: options.model,
+    worker: options.worker,
+    tirionBin: options.tirionBin,
+    tirionTimeoutMs: options.tirionTimeoutMs,
+    proposer: options.proposer,
+    sonarClient: options.sonarClient,
+    memory: options.memory,
+    logger,
+    resume: false,
+    now: clock,
+    signal: options.signal,
+    onGateResult: options.onGateResult,
+    onStepTransition: options.onStepTransition,
+    scoutHandler: options.scoutHandler,
+    mechanicHandler: options.mechanicHandler,
+    oracleRunner: options.oracleRunner,
+  };
+}
+
+export async function runOvernightShift(
+  options: OvernightOptions,
+): Promise<OvernightResult> {
+  // Cookbook 41 pattern: bounded scheduled cycles with durable per-cycle
+  // checkpoints, heartbeats, and a shift-level summary.
+  if (!Number.isFinite(options.hours) || options.hours <= 0) {
+    throw new Error("--hours must be a positive number");
+  }
+
+  if (!Number.isFinite(options.intervalMin) || options.intervalMin < 0) {
+    throw new Error("--interval-min must be a non-negative number");
+  }
+
+  if (
+    options.maxCycles !== undefined &&
+    (!Number.isFinite(options.maxCycles) || options.maxCycles <= 0)
+  ) {
+    throw new Error("--max-cycles must be a positive integer");
+  }
+
+  const clock = options.now ?? (() => new Date());
+  const sleep = options.sleep ?? defaultSleep;
+  const runsDir = options.runsDir ?? "runs";
+  mkdirSync(runsDir, { recursive: true });
+  const logger =
+    options.logger ?? new RunLogger({ runsDir, now: clock });
+  const cycleRunner = options.cycleRunner ?? runOmegaCrewShift;
+  const startMs = clock().getTime();
+  const durationMs = options.hours * 3_600_000;
+  const intervalMs = options.intervalMin * 60_000;
+  const cycleResults: OmegaCrewRunResult[] = [];
+  let cyclesRun = 0;
+
+  logger.event("overnight_started", {
+    repoPath: options.repoPath,
+    startedAt: new Date(startMs).toISOString(),
+    hours: options.hours,
+    intervalMin: options.intervalMin,
+  });
+
+  while (
+    !isAborted(options.signal) &&
+    clock().getTime() - startMs < durationMs &&
+    (options.maxCycles === undefined || cyclesRun < options.maxCycles)
+  ) {
+    cyclesRun += 1;
+    const dateStamp = formatLogDate(clock());
+    const shiftId = `overnight-${dateStamp}-${startMs.toString(36)}-c${cyclesRun}`;
+    const cycleOptions = toCycleOptions(
+      options,
+      shiftId,
+      runsDir,
+      logger,
+      clock,
+    );
+    let cycleResult: OmegaCrewRunResult | undefined;
+
+    try {
+      cycleResult = await cycleRunner(cycleOptions);
+      cycleResults.push(cycleResult);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      logger.event("cycle_failed", {
+        cycle: cyclesRun,
+        error: redactSecrets(message),
+      });
+    }
+
+    const elapsedMs = clock().getTime() - startMs;
+    logger.cycleHeartbeat({
+      cycle: cyclesRun,
+      elapsedMs,
+      fixed: cycleResult?.state.fixedBranches.length ?? 0,
+      quarantined: cycleResult?.state.quarantined.length ?? 0,
+      sonarStatus:
+        cycleResult?.state.sonar?.status ?? "NOT_CONFIGURED",
+    });
+
+    const remainingMs = durationMs - elapsedMs;
+    if (
+      remainingMs <= 0 ||
+      isAborted(options.signal) ||
+      (options.maxCycles !== undefined && cyclesRun >= options.maxCycles)
+    ) {
+      break;
+    }
+
+    await sleep(Math.min(intervalMs, remainingMs));
+  }
+
+  const states = cycleResults.map((result) => result.state);
+  const aggregate = aggregateState(
+    states,
+    options,
+    cyclesRun,
+    clock,
+    logger.paths,
+  );
+  const endMs = clock().getTime();
+  const overnightDir = join(runsDir, `overnight-${endMs}`);
+  mkdirSync(overnightDir, { recursive: true });
+  const report = writeDualMorningReport(overnightDir, aggregate);
+  const latestReport = writeDualMorningReport(runsDir, aggregate);
+  const webhook = await deliverMorningReportWebhook({
+    url: process.env.WEBHOOK_URL,
+    state: aggregate,
+  });
+
+  if (webhook.delivered) {
+    logger.info(`WEBHOOK delivered status=${webhook.status ?? "unknown"}`);
+  } else if (webhook.error !== undefined) {
+    logger.warn(`WEBHOOK delivery failed: ${webhook.error}`);
+  }
+
+  logger.shiftSummary({
+    shiftId: aggregate.shiftId,
+    cycles: cyclesRun,
+    fixed: aggregate.fixedBranches.length,
+    quarantined: aggregate.quarantined.length,
+    sonarStatus: aggregate.sonar?.status ?? "NOT_CONFIGURED",
+    issueDelta: aggregate.sonar?.issueDelta ?? null,
+    reportMarkdown: report.markdownPath,
+    reportHtml: report.htmlPath,
+  });
+
+  return {
+    cyclesRun,
+    state: aggregate,
+    report,
+    latestReport,
+    logPaths: logger.paths,
+    cycleResults,
+  };
+}

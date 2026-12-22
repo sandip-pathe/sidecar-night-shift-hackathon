@@ -4,6 +4,12 @@ import { renderHtmlReport } from "./html.js";
 import { renderMarkdownReport } from "./markdown.js";
 import type { ShiftState } from "../types.js";
 
+export {
+  buildMorningReportSummary,
+  buildWebhookPayload,
+  deliverMorningReportWebhook,
+} from "./webhook.js";
+
 export const MORNING_REPORT_FILE = "MORNING_REPORT.md";
 export const MORNING_REPORT_HTML_FILE = "morning-report.html";
 

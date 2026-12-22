@@ -1,0 +1,212 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { runOvernightShift } from "../src/omega/overnight.js";
+import { formatLogDate } from "../src/omega/logger.js";
+import type { OmegaCrewRunResult } from "../src/omega/orchestrator.js";
+import {
+  buildMorningReportSummary,
+  buildWebhookPayload,
+  deliverMorningReportWebhook,
+} from "../src/report/webhook.js";
+import { createInitialShiftState } from "../src/state.js";
+import type {
+  OracleResult,
+  ShiftState,
+  TirionRunResult,
+} from "../src/types.js";
+import { cleanupTempDir, createTempDir } from "./helpers.js";
+
+const temporaryDirs: string[] = [];
+
+function createTempRoot(): string {
+  const root = createTempDir("sidecar-overnight-");
+  temporaryDirs.push(root);
+  return root;
+}
+
+const passedOracle: OracleResult = {
+  gate: "slop_detector",
+  passed: true,
+  status: "pass",
+  durationMs: 1,
+  summary: "No new slop findings",
+};
+
+const tirionResult: TirionRunResult = {
+  workerMode: "tirion",
+  status: "succeeded",
+  command: "tirion",
+  exitCode: 0,
+  durationMs: 12,
+  timedOut: false,
+  stdout: "fixed",
+  stderr: "",
+  promptPreview: "prompt",
+};
+
+function cycleState(cycle: number): ShiftState {
+  const state = createInitialShiftState({
+    shiftId: `overnight-cycle-${cycle}`,
+    repoPath: "D:/target",
+    model: "tirion",
+    now: `2026-12-22T0${cycle}:00:00.000Z`,
+  });
+
+  return {
+    ...state,
+    updatedAt: `2026-12-22T0${cycle}:30:00.000Z`,
+    workerMode: "tirion",
+    cyclesRun: 1,
+    sonar: {
+      configured: true,
+      status: "OK",
+      passed: true,
+      projectKey: "sidecar-project",
+      conditions: [],
+      fetchedAt: `2026-12-22T0${cycle}:30:00.000Z`,
+      initialOpenIssues: 5,
+      finalOpenIssues: 3,
+      issueDelta: -2,
+    },
+    fixedBranches: [
+      {
+        issueId: "issue-1",
+        branch: "sidecar/issue-1",
+        commitSha: "abc123",
+        filesChanged: 1,
+        costUsd: 0,
+        latencyMs: 12,
+        oracleResults: [passedOracle],
+      },
+    ],
+    crashRecovery: [
+      {
+        stoppedAt: "2026-12-22T01:05:00.000Z",
+        resumedAt: "2026-12-22T01:06:00.000Z",
+        step: "mechanic_fixing",
+        stepIndex: 3,
+        totalSteps: 8,
+      },
+    ],
+    flakyTests: ["tests/flaky.test.ts > flaky"],
+    tirionExecutions: [tirionResult],
+    needsYou: ["PR-ready: sidecar/issue-1 (commit abc123) for issue-1"],
+  };
+}
+
+afterEach(() => {
+  for (const directory of temporaryDirs.splice(0)) {
+    cleanupTempDir(directory);
+  }
+});
+
+describe("continuous overnight runner and Morning Report", () => {
+  it("runs cycles, writes human + JSONL logs in runs/, and generates upgraded reports", async () => {
+    const root = createTempRoot();
+    const runsDir = join(root, "runs");
+    const cycleShifts: string[] = [];
+    const result = await runOvernightShift({
+      repoPath: "D:/target",
+      runsDir,
+      hours: 1,
+      intervalMin: 0,
+      maxCycles: 2,
+      sleep: async () => undefined,
+      cycleRunner: async (cycleOptions): Promise<OmegaCrewRunResult> => {
+        const cycleNumber = cycleShifts.length + 1;
+        cycleShifts.push(cycleOptions.shiftId ?? "unknown");
+        const state = cycleState(cycleNumber);
+        cycleOptions.logger?.handoffChain("issue-1");
+        cycleOptions.logger?.tirionExecution("issue-1", tirionResult);
+        if (state.sonar !== undefined) {
+          cycleOptions.logger?.sonarGate(state.sonar, "issue-1");
+        }
+        return {
+          state,
+          runDir: join(runsDir, cycleOptions.shiftId ?? "cycle"),
+          processedCount: 1,
+          markdownPath: join(runsDir, "cycle-report.md"),
+          htmlPath: join(runsDir, "cycle-report.html"),
+          checkpointPath: join(root, "cycle-checkpoint.json"),
+          logPaths: cycleOptions.logger?.paths ?? {
+            human: "",
+            jsonl: "",
+          },
+        };
+      },
+    });
+
+    expect(result.cyclesRun).toBe(2);
+    expect(formatLogDate(new Date("2026-12-22T10:00:00.000Z"))).toBe(
+      "2026-12-22",
+    );
+    expect(cycleShifts).toHaveLength(2);
+    expect(existsSync(result.logPaths.human)).toBe(true);
+    expect(existsSync(result.logPaths.jsonl)).toBe(true);
+
+    const humanLog = readFileSync(result.logPaths.human, "utf8");
+    expect(humanLog).toContain("OVERNIGHT_STARTED");
+    expect(humanLog).toContain("CYCLE_HEARTBEAT");
+    expect(humanLog).toContain("Scout -> Mechanic -> Gatekeeper");
+    expect(humanLog).toContain("TIRION issue=issue-1");
+    expect(humanLog).toContain("SONAR_GATE issue=issue-1 status=OK");
+    expect(humanLog).toContain("SHIFT_SUMMARY");
+
+    const jsonlEvents = readFileSync(result.logPaths.jsonl, "utf8")
+      .split(/\r?\n/)
+      .filter((line) => line.length > 0)
+      .map((line) => JSON.parse(line) as { type: string });
+    const eventTypes = new Set(jsonlEvents.map((event) => event.type));
+    expect(eventTypes.has("overnight_started")).toBe(true);
+    expect(eventTypes.has("agent_handoff_chain")).toBe(true);
+    expect(eventTypes.has("tirion_execution")).toBe(true);
+    expect(eventTypes.has("sonar_gate")).toBe(true);
+    expect(eventTypes.has("cycle_heartbeat")).toBe(true);
+    expect(eventTypes.has("shift_summary")).toBe(true);
+
+    expect(existsSync(result.report.markdownPath)).toBe(true);
+    expect(existsSync(result.report.htmlPath)).toBe(true);
+    expect(existsSync(result.latestReport.markdownPath)).toBe(true);
+    expect(existsSync(result.latestReport.htmlPath)).toBe(true);
+    const markdown = readFileSync(result.report.markdownPath, "utf8");
+    const html = readFileSync(result.report.htmlPath, "utf8");
+    expect(markdown).toContain("Cycles run: **2**");
+    expect(markdown).toContain("SonarQube Quality Gate: **PASSED**");
+    expect(markdown).toContain("What Got Fixed");
+    expect(markdown).toContain("What Broke / What I Quarantined");
+    expect(markdown).toContain("Crash & Recovery Log");
+    expect(markdown).toContain("Needs You");
+    expect(markdown).toContain("PR-ready: sidecar/issue-1");
+    expect(html).toContain("What Got Fixed");
+    expect(html).toContain("Crash &amp; Recovery Log");
+    expect(html).toContain("Needs You");
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("http://");
+    expect(html).not.toContain("https://");
+  });
+});
+
+describe("Morning Report webhook delivery", () => {
+  it("builds Discord and Slack payloads and posts a concise summary", async () => {
+    const state = cycleState(1);
+    const summary = buildMorningReportSummary(state);
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 204 }));
+    const delivery = await deliverMorningReportWebhook({
+      url: "https://discord.com/api/webhooks/123/token",
+      state,
+      fetchImpl,
+    });
+
+    expect(summary).toContain("SonarQube: PASSED (issue delta -2)");
+    expect(buildWebhookPayload("https://discord.com/api/webhooks/1/x", "ok")).toEqual({
+      content: "ok",
+    });
+    expect(buildWebhookPayload("https://hooks.slack.com/services/1/x", "ok")).toEqual({
+      text: "ok",
+    });
+    expect(delivery.delivered).toBe(true);
+    expect(delivery.payload).toEqual({ content: summary });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+});

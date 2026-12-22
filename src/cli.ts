@@ -10,6 +10,8 @@ import {
 import { loadCheckpoint } from "./state.js";
 import { writeDualMorningReport } from "./report/index.js";
 import type { OracleResult } from "./types.js";
+import type { WorkerMode } from "./types.js";
+import { runOvernightShift } from "./omega/overnight.js";
 import { runCiFixer } from "./ciFixer.js";
 import { runPrReview } from "./prReview.js";
 import { GhCommentClient } from "./github/comment.js";
@@ -62,6 +64,52 @@ function collectOption(value: string, previous: string[]): string[] {
   return [...previous, value];
 }
 
+function parseWorkerMode(value: string | undefined): WorkerMode | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  if (value === "tirion" || value === "api") {
+    return value;
+  }
+
+  throw new Error("--worker must be either 'tirion' or 'api'");
+}
+
+function assertApiWorkerAllowed(mode: WorkerMode | undefined): void {
+  if (mode !== "api") {
+    return;
+  }
+
+  const allowed =
+    process.env.CI === "true" ||
+    process.env.CI === "1" ||
+    process.env.NODE_ENV === "test" ||
+    process.env.SIDECAR_ALLOW_API_WORKER === "1";
+
+  if (!allowed) {
+    throw new Error(
+      "--worker=api is a CI/unit-test fallback only; use --worker=tirion in production",
+    );
+  }
+}
+
+function parseOptionalPositiveInteger(
+  value: string | undefined,
+  flagName: string,
+): number | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  const parsed = Number.parseInt(value, 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    throw new Error(`${flagName} must be a positive integer`);
+  }
+
+  return parsed;
+}
+
 program
   .command("run")
   .description("Scan a repo, propose fixes, verify them, and write reports")
@@ -79,6 +127,10 @@ program
   .option("--file <path>", "only process issues in this repo-relative path (repeatable)", collectOption, [])
   .option("--rule <ruleId>", "only process issues with this rule id (repeatable)", collectOption, [])
   .option("--issue-id <id>", "only process these issue ids (repeatable)", collectOption, [])
+  .option("--resume", "resume the latest incomplete checkpoint if one exists")
+  .option("--worker <mode>", "coding worker mode: tirion or api (api is CI/test only)", "tirion")
+  .option("--tirion-bin <path>", "path to the Tirion binary")
+  .option("--tirion-timeout-ms <ms>", "Tirion timeout in milliseconds")
   .option("--json", "emit machine-readable JSON")
   .action(async (options) => {
     const maxIssues = Number.parseInt(options.maxIssues, 10);
@@ -107,6 +159,13 @@ program
       throw new Error("--max-cost-usd must be a non-negative number");
     }
 
+    const worker = parseWorkerMode(options.worker);
+    assertApiWorkerAllowed(worker);
+    const tirionTimeoutMs = parseOptionalPositiveInteger(
+      options.tirionTimeoutMs,
+      "--tirion-timeout-ms",
+    );
+
     const jsonOutput = options.json === true;
     const result = await runSidecarShift({
       repoPath: resolve(options.repo),
@@ -123,6 +182,10 @@ program
       fileFilters: options.file,
       ruleFilters: options.rule,
       issueIdFilters: options.issueId,
+      resume: options.resume === true,
+      worker,
+      tirionBin: options.tirionBin,
+      tirionTimeoutMs,
       onGateResult: jsonOutput ? undefined : printGateResult,
     });
 
@@ -139,6 +202,10 @@ program
             fixedBranches: result.state.fixedBranches,
             quarantined: result.state.quarantined,
             slopCaught: result.state.slopCaught,
+            sonar: result.state.sonar ?? null,
+            checkpointPath:
+              "checkpointPath" in result ? result.checkpointPath : null,
+            logPaths: result.state.logPaths ?? null,
           },
           null,
           2,
@@ -156,7 +223,8 @@ program
 program
   .command("resume")
   .description("Resume a checkpointed Sidecar shift")
-  .requiredOption("--shift <shiftId>", "shift ID to resume")
+  .option("--shift <shiftId>", "shift ID to resume (defaults to the latest incomplete checkpoint)")
+  .option("--repo <path>", "target repository path", ".")
   .option("--max-issues <count>", "maximum additional issues to process", "5")
   .option("--model <id>", "Fireworks model ID")
   .option("--test-cmd <command>", "override test command")
@@ -169,14 +237,13 @@ program
   .option("--file <path>", "only process issues in this repo-relative path (repeatable)", collectOption, [])
   .option("--rule <ruleId>", "only process issues with this rule id (repeatable)", collectOption, [])
   .option("--issue-id <id>", "only process these issue ids (repeatable)", collectOption, [])
+  .option("--worker <mode>", "coding worker mode: tirion or api (api is CI/test only)")
+  .option("--tirion-bin <path>", "path to the Tirion binary")
+  .option("--tirion-timeout-ms <ms>", "Tirion timeout in milliseconds")
+  .option("--json", "emit machine-readable JSON")
   .action(async (options) => {
     const runsDir = options.runsDir;
     const shiftId = options.shift;
-    const checkpoint = loadCheckpoint(resolve(runsDir, shiftId));
-
-    if (checkpoint === null) {
-      throw new Error(`No Sidecar checkpoint found for shift ${shiftId}`);
-    }
 
     const maxIssues = Number.parseInt(options.maxIssues, 10);
 
@@ -204,8 +271,15 @@ program
       throw new Error("--max-cost-usd must be a non-negative number");
     }
 
+    const worker = parseWorkerMode(options.worker);
+    assertApiWorkerAllowed(worker);
+    const tirionTimeoutMs = parseOptionalPositiveInteger(
+      options.tirionTimeoutMs,
+      "--tirion-timeout-ms",
+    );
+
     const result = await resumeSidecarShift({
-      repoPath: checkpoint.repoPath,
+      repoPath: resolve(options.repo),
       runsDir,
       shiftId,
       maxIssues,
@@ -219,14 +293,124 @@ program
       fileFilters: options.file,
       ruleFilters: options.rule,
       issueIdFilters: options.issueId,
-      onGateResult: printGateResult,
+      worker,
+      tirionBin: options.tirionBin,
+      tirionTimeoutMs,
+      onGateResult: options.json === true ? undefined : printGateResult,
     });
 
-    printCompletion(
-      result.processedCount,
-      result.markdownPath,
-      result.htmlPath,
+    if (options.json === true) {
+      console.log(
+        JSON.stringify(
+          {
+            runDir: result.runDir,
+            processedCount: result.processedCount,
+            markdownPath: result.markdownPath,
+            htmlPath: result.htmlPath,
+            shiftId: result.state.shiftId,
+            crashRecovery: result.state.crashRecovery ?? [],
+            fixedBranches: result.state.fixedBranches,
+            quarantined: result.state.quarantined,
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      printCompletion(
+        result.processedCount,
+        result.markdownPath,
+        result.htmlPath,
+      );
+    }
+  });
+
+program
+  .command("overnight")
+  .description("Run continuous overnight Sidecar cycles with structured run logs")
+  .option("--repo <path>", "target repository path", ".")
+  .requiredOption("--hours <n>", "shift duration in hours")
+  .option("--interval-min <m>", "poll interval in minutes", "15")
+  .option("--max-cycles <n>", "maximum number of cycles (useful for smoke tests)")
+  .option("--max-issues <count>", "maximum issues per cycle", "5")
+  .option("--until-complete", "process every pending issue in each cycle")
+  .option("--worker <mode>", "coding worker mode: tirion or api (api is CI/test only)", "tirion")
+  .option("--model <id>", "Fireworks model ID for API fallback")
+  .option("--tirion-bin <path>", "path to the Tirion binary")
+  .option("--tirion-timeout-ms <ms>", "Tirion timeout in milliseconds")
+  .option("--test-cmd <command>", "override test command")
+  .option("--typecheck-cmd <command>", "override typecheck command")
+  .option("--lint-cmd <command>", "override lint command")
+  .option("--runs-dir <path>", "runs directory", "runs")
+  .option("--json", "emit machine-readable JSON")
+  .action(async (options) => {
+    const hours = Number.parseFloat(options.hours);
+    const intervalMin = Number.parseFloat(options.intervalMin);
+    const maxIssues = Number.parseInt(options.maxIssues, 10);
+    const maxCycles = parseOptionalPositiveInteger(
+      options.maxCycles,
+      "--max-cycles",
     );
+    const tirionTimeoutMs = parseOptionalPositiveInteger(
+      options.tirionTimeoutMs,
+      "--tirion-timeout-ms",
+    );
+
+    if (!Number.isFinite(hours) || hours <= 0) {
+      throw new Error("--hours must be a positive number");
+    }
+
+    if (!Number.isFinite(intervalMin) || intervalMin < 0) {
+      throw new Error("--interval-min must be a non-negative number");
+    }
+
+    if (!Number.isFinite(maxIssues) || maxIssues <= 0) {
+      throw new Error("--max-issues must be a positive integer");
+    }
+
+    const worker = parseWorkerMode(options.worker);
+    assertApiWorkerAllowed(worker);
+    const result = await runOvernightShift({
+      repoPath: resolve(options.repo),
+      runsDir: options.runsDir,
+      hours,
+      intervalMin,
+      maxCycles,
+      maxIssues,
+      untilComplete: options.untilComplete === true,
+      worker,
+      model: options.model,
+      tirionBin: options.tirionBin,
+      tirionTimeoutMs,
+      testCommand: options.testCmd,
+      typecheckCommand: options.typecheckCmd,
+      lintCommand: options.lintCmd,
+    });
+
+    if (options.json === true) {
+      console.log(
+        JSON.stringify(
+          {
+            cyclesRun: result.cyclesRun,
+            shiftId: result.state.shiftId,
+            fixedBranches: result.state.fixedBranches,
+            quarantined: result.state.quarantined,
+            sonar: result.state.sonar ?? null,
+            report: result.report,
+            latestReport: result.latestReport,
+            logPaths: result.logPaths,
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(`Overnight shift complete (${result.cyclesRun} cycle(s))`);
+      console.log(`Human log: ${result.logPaths.human}`);
+      console.log(`JSONL log: ${result.logPaths.jsonl}`);
+      console.log(`Markdown report: ${result.report.markdownPath}`);
+      console.log(`HTML report: ${result.report.htmlPath}`);
+    }
   });
 
 program

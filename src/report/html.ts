@@ -1,5 +1,12 @@
 import { redactValue } from "../redact.js";
-import type { ShiftState } from "../types.js";
+import type {
+  CrashRecoveryEntry,
+  ShiftState,
+} from "../types.js";
+import {
+  deriveNeedsYouItems,
+  sonarReportStatus,
+} from "./model.js";
 
 function escapeHtml(value: string): string {
   return value
@@ -39,6 +46,12 @@ function fixedBranchCards(state: ShiftState): string {
           oracleBadge(result.gate, result.passed, result.summary),
         )
         .join("");
+      const files =
+        fixed.diffStats === undefined || fixed.diffStats.files.length === 0
+          ? "none recorded"
+          : fixed.diffStats.files
+              .map((file) => `<code>${escapeHtml(file.path)}</code>`)
+              .join(", ");
 
       return [
         "<article>",
@@ -50,6 +63,7 @@ function fixedBranchCards(state: ShiftState): string {
             ? `${fixed.filesChanged} file(s)`
             : `${fixed.diffStats.filesChanged} file(s), +${fixed.diffStats.linesAdded}/-${fixed.diffStats.linesDeleted}`
         }</p>`,
+        `<p><strong>Files changed:</strong> ${files}</p>`,
         `<p><strong>Latency:</strong> ${fixed.latencyMs}ms</p>`,
         "<section class=\"oracles\">",
         oracles,
@@ -114,6 +128,68 @@ function quarantineCards(state: ShiftState): string {
     .join("");
 }
 
+function sonarSummaryText(state: ShiftState): string {
+  const summary = sonarReportStatus(state);
+
+  if (summary.verdict === "NOT CONFIGURED") {
+    return "NOT CONFIGURED (local-only scan)";
+  }
+
+  return `${summary.verdict} (status: ${summary.status}, issue delta: ${summary.delta})`;
+}
+
+function sonarVerdictText(state: ShiftState): string {
+  const summary = sonarReportStatus(state);
+  return summary.verdict === "NOT CONFIGURED" ? "N/A" : summary.verdict;
+}
+
+function flakyTestsCards(state: ShiftState): string {
+  const flakyTests = state.flakyTests ?? [];
+
+  if (flakyTests.length === 0) {
+    return "<p class=\"empty\">No flaky tests were observed during this shift.</p>";
+  }
+
+  return `<ul>${flakyTests
+    .map((testId) => `<li><code>${escapeHtml(testId)}</code></li>`)
+    .join("")}</ul>`;
+}
+
+function crashEntryCard(entry: CrashRecoveryEntry): string {
+  const resumed =
+    entry.resumedAt === undefined
+      ? ""
+      : ` &rarr; <strong>RESUMED_AT:</strong> <code>${escapeHtml(entry.resumedAt)}</code> step ${entry.stepIndex} of ${entry.totalSteps}`;
+
+  return [
+    "<article>",
+    `<p><strong>STOPPED_AT:</strong> <code>${escapeHtml(entry.stoppedAt)}</code> at step <code>${escapeHtml(entry.step)}</code> (${entry.stepIndex} of ${entry.totalSteps})${resumed}</p>`,
+    "</article>",
+  ].join("");
+}
+
+function crashRecoveryCards(state: ShiftState): string {
+  const entries = state.crashRecovery ?? [];
+
+  if (entries.length === 0) {
+    return "<p class=\"empty\">No crashes or recoveries were recorded.</p>";
+  }
+
+  return entries.map(crashEntryCard).join("");
+}
+
+function needsYouCards(state: ShiftState): string {
+  const items = deriveNeedsYouItems(state);
+
+  if (items.length === 0) {
+    return "<p class=\"empty\">Nothing is waiting on a human.</p>";
+  }
+
+  return `<ul>${items
+    .map((item) => `<li>${escapeHtml(item)}</li>`)
+    .join("")}</ul>`;
+}
+
 export function renderHtmlReport(inputState: ShiftState): string {
   const state = redactValue(inputState);
   const proven = state.fixedBranches.length;
@@ -130,6 +206,8 @@ export function renderHtmlReport(inputState: ShiftState): string {
     0,
     new Date(state.updatedAt).getTime() - new Date(state.startedAt).getTime(),
   );
+  const cycles = state.cyclesRun ?? 1;
+  const sonarVerdict = sonarVerdictText(state);
 
   return `<!doctype html>
 <html lang="en">
@@ -253,18 +331,32 @@ export function renderHtmlReport(inputState: ShiftState): string {
     <div class="metric"><strong>${tokens}</strong><span>Tokens</span></div>
     <div class="metric"><strong>$${costPerVerifiedFix.toFixed(4)}</strong><span>Cost / verified fix</span></div>
     <div class="metric"><strong>${elapsedMs}ms</strong><span>Elapsed</span></div>
+    <div class="metric"><strong>${cycles}</strong><span>Cycles run</span></div>
+    <div class="metric"><strong>${escapeHtml(sonarVerdict)}</strong><span>SonarQube gate</span></div>
   </section>
   <section>
-    <h2>What Is Deterministically Proven to Work</h2>
+    <h2>What Got Fixed (What Is Deterministically Proven to Work)</h2>
     ${fixedBranchCards(state)}
+  </section>
+  <section>
+    <h2>What Broke / What I Quarantined</h2>
+    <p><strong>SonarQube Quality Gate:</strong> ${escapeHtml(sonarSummaryText(state))}</p>
+    <h3>Flaky Tests Observed</h3>
+    ${flakyTestsCards(state)}
+    <h3>What Sidecar Refused to Touch (Quarantine Autopsy)</h3>
+    ${quarantineCards(state)}
   </section>
   <section>
     <h2>What AI Faked/Skipped (Slop Caught)</h2>
     ${slopCards(state)}
   </section>
   <section>
-    <h2>What Sidecar Refused to Touch (Quarantine Autopsy)</h2>
-    ${quarantineCards(state)}
+    <h2>Crash &amp; Recovery Log</h2>
+    ${crashRecoveryCards(state)}
+  </section>
+  <section>
+    <h2>Needs You</h2>
+    ${needsYouCards(state)}
   </section>
 </main>
 </body>

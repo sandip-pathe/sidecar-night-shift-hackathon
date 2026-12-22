@@ -1,5 +1,12 @@
 import { redactValue } from "../redact.js";
-import type { ShiftState } from "../types.js";
+import type {
+  CrashRecoveryEntry,
+  ShiftState,
+} from "../types.js";
+import {
+  deriveNeedsYouItems,
+  sonarReportStatus,
+} from "./model.js";
 
 function oracleLine(
   gate: string,
@@ -23,6 +30,12 @@ function fixedBranchSection(state: ShiftState): string {
         fixed.diffStats === undefined
           ? `${fixed.filesChanged} file(s)`
           : `${fixed.diffStats.filesChanged} file(s), +${fixed.diffStats.linesAdded}/-${fixed.diffStats.linesDeleted}`;
+      const files =
+        fixed.diffStats === undefined || fixed.diffStats.files.length === 0
+          ? "_none recorded_"
+          : fixed.diffStats.files
+              .map((file) => `\`${file.path}\``)
+              .join(", ");
       const oracles = fixed.oracleResults
         .map((result) =>
           oracleLine(result.gate, result.passed, result.summary, result.details),
@@ -34,6 +47,7 @@ function fixedBranchSection(state: ShiftState): string {
         `- **Branch:** \`${fixed.branch}\``,
         `- **Commit:** \`${fixed.commitSha}\``,
         `- **Diff stat:** ${diff}`,
+        `- **Files changed:** ${files}`,
         `- **Latency:** ${fixed.latencyMs}ms`,
         "",
         oracles,
@@ -95,6 +109,60 @@ function quarantineSection(state: ShiftState): string {
     .join("\n\n");
 }
 
+function sonarSummary(state: ShiftState): string {
+  const summary = sonarReportStatus(state);
+
+  if (summary.verdict === "NOT CONFIGURED") {
+    return "**NOT CONFIGURED** (local-only scan)";
+  }
+
+  const error =
+    summary.error === undefined || summary.error.length === 0
+      ? ""
+      : ` - ${summary.error}`;
+  return `**${summary.verdict}** (status: ${summary.status}, issue delta: ${summary.delta})${error}`;
+}
+
+function flakyTestsSection(state: ShiftState): string {
+  const flakyTests = state.flakyTests ?? [];
+
+  if (flakyTests.length === 0) {
+    return "_No flaky tests were observed during this shift._";
+  }
+
+  return flakyTests.map((testId) => `- \`${testId}\``).join("\n");
+}
+
+function crashEntryLine(entry: CrashRecoveryEntry): string {
+  const stopped = `- **STOPPED_AT:** \`${entry.stoppedAt}\` at step \`${entry.step}\` (${entry.stepIndex} of ${entry.totalSteps})`;
+
+  if (entry.resumedAt === undefined) {
+    return stopped;
+  }
+
+  return `${stopped} -> **RESUMED_AT:** \`${entry.resumedAt}\` step ${entry.stepIndex} of ${entry.totalSteps}`;
+}
+
+function crashRecoverySection(state: ShiftState): string {
+  const entries = state.crashRecovery ?? [];
+
+  if (entries.length === 0) {
+    return "_No crashes or recoveries were recorded._";
+  }
+
+  return entries.map(crashEntryLine).join("\n");
+}
+
+function needsYouSection(state: ShiftState): string {
+  const items = deriveNeedsYouItems(state);
+
+  if (items.length === 0) {
+    return "_Nothing is waiting on a human._";
+  }
+
+  return items.map((item) => `- ${item}`).join("\n");
+}
+
 export function renderMarkdownReport(inputState: ShiftState): string {
   const state = redactValue(inputState);
   const proven = state.fixedBranches.length;
@@ -111,6 +179,7 @@ export function renderMarkdownReport(inputState: ShiftState): string {
     0,
     new Date(state.updatedAt).getTime() - new Date(state.startedAt).getTime(),
   );
+  const cycles = state.cyclesRun ?? 1;
 
   return [
     "# Sidecar Morning Report",
@@ -128,18 +197,35 @@ export function renderMarkdownReport(inputState: ShiftState): string {
     `- Tokens: **${tokens}**`,
     `- Cost per verified fix: **$${costPerVerifiedFix.toFixed(4)}**`,
     `- Elapsed: **${elapsedMs}ms**`,
+    `- Shift duration: **${elapsedMs}ms**`,
+    `- Cycles run: **${cycles}**`,
+    `- SonarQube Quality Gate: ${sonarSummary(state)}`,
     "",
-    "## What Is Deterministically Proven to Work",
+    "## What Got Fixed (What Is Deterministically Proven to Work)",
     "",
     fixedBranchSection(state),
+    "",
+    "## What Broke / What I Quarantined",
+    "",
+    "### Flaky Tests Observed",
+    "",
+    flakyTestsSection(state),
+    "",
+    "### What Sidecar Refused to Touch (Quarantine Autopsy)",
+    "",
+    quarantineSection(state),
     "",
     "## What AI Faked/Skipped (Slop Caught)",
     "",
     slopSection(state),
     "",
-    "## What Sidecar Refused to Touch (Quarantine Autopsy)",
+    "## Crash & Recovery Log",
     "",
-    quarantineSection(state),
+    crashRecoverySection(state),
+    "",
+    "## Needs You",
+    "",
+    needsYouSection(state),
     "",
   ].join("\n");
 }

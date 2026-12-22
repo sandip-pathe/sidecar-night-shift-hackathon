@@ -22,9 +22,6 @@ import {
 } from "./git.js";
 import { applyPatchEdits } from "./patch.js";
 import {
-  normalizeDiagnosticPath,
-  parseEslintDiagnostics,
-  parseTypeScriptDiagnostics,
   scanRepositoryWithBaseline,
 } from "./scanner.js";
 import { writeDualMorningReport } from "./report/index.js";
@@ -36,19 +33,43 @@ import {
   saveCheckpoint,
 } from "./state.js";
 import type { ShiftMemory } from "./state.js";
-import { redactValue } from "./redact.js";
 import { buildCompactContext } from "./context.js";
+import { filterIssuesForRun } from "./issueFilter.js";
+import { listRunCheckpoints } from "./omega/checkpoint.js";
+import { RunLogger } from "./omega/logger.js";
+import type { SidecarOmegaMemory } from "./omega/memory.js";
+import {
+  resumeOmegaCrewShift,
+  runOmegaCrewShift,
+} from "./omega/orchestrator.js";
 import type {
-  DiagnosticFinding,
+  MechanicHandler,
+  OmegaCrewRunOptions,
+} from "./omega/orchestrator.js";
+import type { ScoutResult } from "./omega/scout.js";
+import type { SonarQubeCloudClient } from "./sonar.js";
+import {
+  EMPTY_DIFF_STATS,
+  applyDiagnosticBaseline,
+  formatOracleFailure,
+  quarantineReason,
+  targetResolved,
+  targetUnresolvedResult,
+} from "./oracleEvaluation.js";
+import type {
   DiffStats,
   GateName,
   IssueItem,
   MemoryLesson,
   OracleResult,
+  RunCheckpoint,
   ShiftState,
-  SlopFinding,
+  StepName,
+  WorkerMode,
 } from "./types.js";
 import { usageCostUsd } from "./cost.js";
+
+export { filterIssuesForRun } from "./issueFilter.js";
 
 export interface RunnerOptions {
   repoPath: string;
@@ -71,6 +92,22 @@ export interface RunnerOptions {
   onGateResult?:
     | ((issueId: string, result: OracleResult) => void)
     | undefined;
+  resume?: boolean | undefined;
+  runId?: string | undefined;
+  worker?: WorkerMode | undefined;
+  tirionBin?: string | undefined;
+  tirionTimeoutMs?: number | undefined;
+  sonarClient?: SonarQubeCloudClient | undefined;
+  omegaMemory?: SidecarOmegaMemory | undefined;
+  logger?: RunLogger | undefined;
+  now?: (() => Date) | undefined;
+  signal?: AbortSignal | undefined;
+  onStepTransition?:
+    | ((checkpoint: RunCheckpoint, step: StepName) => Promise<void> | void)
+    | undefined;
+  scoutHandler?: (() => Promise<ScoutResult> | ScoutResult) | undefined;
+  mechanicHandler?: MechanicHandler | undefined;
+  oracleRunner?: (() => Promise<OracleResult[]>) | undefined;
 }
 
 export interface RunnerResult {
@@ -82,75 +119,11 @@ export interface RunnerResult {
 }
 
 const MAX_ATTEMPTS = 2;
-const EMPTY_DIFF_STATS: DiffStats = {
-  filesChanged: 0,
-  linesAdded: 0,
-  linesDeleted: 0,
-  files: [],
-};
 
 function envInteger(name: string, fallback: number): number {
   const parsed = Number.parseInt(process.env[name] ?? "", 10);
   return Number.isFinite(parsed) ? parsed : fallback;
 }
-
-function normalizeFilterPath(value: string): string {
-  return value.replace(/\\/g, "/").replace(/^\.\//, "").trim();
-}
-
-export function filterIssuesForRun(
-  issues: readonly IssueItem[],
-  options: Pick<
-    RunnerOptions,
-    "fileFilters" | "ruleFilters" | "issueIdFilters"
-  >,
-): IssueItem[] {
-  const files = (options.fileFilters ?? [])
-    .map(normalizeFilterPath)
-    .filter((value) => value.length > 0);
-  const rules = (options.ruleFilters ?? [])
-    .map((value) => value.trim().toLowerCase())
-    .filter((value) => value.length > 0);
-  const issueIds = (options.issueIdFilters ?? [])
-    .map((value) => value.trim())
-    .filter((value) => value.length > 0);
-
-  if (files.length === 0 && rules.length === 0 && issueIds.length === 0) {
-    return [...issues];
-  }
-
-  return issues.filter((issue) => {
-    if (files.length > 0) {
-      const filePath = normalizeFilterPath(issue.filePath);
-      const matchesFile = files.some(
-        (filter) =>
-          filePath === filter ||
-          filePath.startsWith(`${filter.replace(/\/$/, "")}/`),
-      );
-
-      if (!matchesFile) {
-        return false;
-      }
-    }
-
-    if (
-      rules.length > 0 &&
-      !rules.includes(issue.ruleId.toLowerCase())
-    ) {
-      return false;
-    }
-
-    if (
-      issueIds.length > 0 &&
-      !issueIds.includes(issue.id)
-    ) {
-      return false;
-    }
-
-    return true;
-  });
-}
-
 
 function createShiftId(): string {
   const timestamp = Date.now().toString(36);
@@ -162,22 +135,6 @@ function getRunDir(runsDir: string, shiftId: string): string {
   return join(runsDir, shiftId);
 }
 
-function formatOracleFailure(results: readonly OracleResult[]): string {
-  return JSON.stringify(
-    redactValue(
-      results
-        .filter((result) => !result.passed)
-        .map((result) => ({
-          gate: result.gate,
-          summary: result.summary,
-          details: result.details ?? "",
-        })),
-    ),
-    null,
-    2,
-  );
-}
-
 function unsafePathResult(message: string): OracleResult {
   return {
     gate: "blast_radius",
@@ -186,94 +143,6 @@ function unsafePathResult(message: string): OracleResult {
     durationMs: 0,
     summary: "Unsafe patch path rejected",
     details: message,
-  };
-}
-
-function targetUnresolvedResult(issue: IssueItem): OracleResult {
-  return {
-    gate: "slop_detector",
-    passed: false,
-    status: "fail",
-    durationMs: 0,
-    summary: "Target slop issue was not removed",
-    details: `Issue ${issue.id} still exists after the proposal`,
-  };
-}
-
-function targetResolved(
-  issue: IssueItem,
-  slopFindings: readonly SlopFinding[],
-): boolean {
-  if (issue.category !== "slop" || issue.fingerprint === undefined) {
-    return true;
-  }
-
-  return !slopFindings.some(
-    (finding) => finding.fingerprint === issue.fingerprint,
-  );
-}
-
-function diagnosticKey(finding: DiagnosticFinding): string {
-  return `${finding.filePath}|${finding.ruleId}|${finding.message}`;
-}
-
-function applyDiagnosticBaseline(
-  gate: "lint" | "typecheck",
-  result: OracleResult,
-  baseline: readonly DiagnosticFinding[],
-  issue: IssueItem,
-  repoPath: string,
-): OracleResult {
-  if (result.passed || result.status !== "fail") {
-    return result;
-  }
-
-  const parser =
-    gate === "lint" ? parseEslintDiagnostics : parseTypeScriptDiagnostics;
-  const current = parser(result.details ?? "").map((finding) => ({
-    ...finding,
-    filePath: normalizeDiagnosticPath(repoPath, finding.filePath),
-  }));
-
-  if (current.length === 0) {
-    return result;
-  }
-
-  const baselineKeys = new Set(baseline.map(diagnosticKey));
-  const newDiagnostics = current.filter(
-    (finding) => !baselineKeys.has(diagnosticKey(finding)),
-  );
-  const targetStillPresent = current.some(
-    (finding) =>
-      issue.category === gate &&
-      finding.filePath === issue.filePath &&
-      finding.ruleId === issue.ruleId,
-  );
-
-  if (newDiagnostics.length === 0 && !targetStillPresent) {
-    return {
-      ...result,
-      passed: true,
-      status: "pass",
-      summary: `No new ${gate} diagnostics; target resolved`,
-    };
-  }
-
-  const reasons: string[] = [];
-
-  if (newDiagnostics.length > 0) {
-    reasons.push(`${newDiagnostics.length} new diagnostic(s)`);
-  }
-
-  if (targetStillPresent) {
-    reasons.push("target diagnostic still present");
-  }
-
-  return {
-    ...result,
-    passed: false,
-    status: "fail",
-    summary: `${gate} failed: ${reasons.join("; ")}`,
   };
 }
 
@@ -288,18 +157,6 @@ function updateIssue(
       issue.id === issueId ? { ...issue, status } : issue,
     ),
   };
-}
-
-function quarantineReason(results: readonly OracleResult[]): string {
-  const failed = results.filter((result) => !result.passed);
-  const gates = failed.map((result) => result.gate).join(", ");
-  const first = failed[0];
-
-  if (first === undefined) {
-    return "Proposal failed for an unknown reason";
-  }
-
-  return `Failed gates: ${gates}. ${first.summary}`;
 }
 
 async function runOracles(
@@ -611,7 +468,7 @@ async function processIssue(
   throw new Error(`Issue ${issue.id} exhausted all attempts without a verdict`);
 }
 
-export async function runSidecarShift(
+async function runProposerFallbackShift(
   options: RunnerOptions,
 ): Promise<RunnerResult> {
   const repoPath = resolve(options.repoPath);
@@ -735,7 +592,7 @@ export async function runSidecarShift(
   };
 }
 
-export async function resumeSidecarShift(
+async function resumeProposerFallbackShift(
   options: RunnerOptions & { shiftId: string },
 ): Promise<RunnerResult> {
   const runsDir = options.runsDir ?? "runs";
@@ -831,4 +688,101 @@ export async function resumeSidecarShift(
     markdownPath: report.markdownPath,
     htmlPath: report.htmlPath,
   };
+}
+
+function toOmegaCrewOptions(options: RunnerOptions): OmegaCrewRunOptions {
+  return {
+    repoPath: options.repoPath,
+    runsDir: options.runsDir,
+    shiftId: options.shiftId,
+    runId: options.runId,
+    maxIssues: options.maxIssues,
+    dryRun: options.dryRun,
+    untilComplete: options.untilComplete,
+    maxHours: options.maxHours,
+    maxCostUsd: options.maxCostUsd,
+    fileFilters: options.fileFilters,
+    ruleFilters: options.ruleFilters,
+    issueIdFilters: options.issueIdFilters,
+    typecheckCommand: options.typecheckCommand,
+    lintCommand: options.lintCommand,
+    testCommand: options.testCommand,
+    timeoutMs: options.timeoutMs,
+    model: options.model,
+    worker: options.worker,
+    tirionBin: options.tirionBin,
+    tirionTimeoutMs: options.tirionTimeoutMs,
+    proposer: options.proposer,
+    sonarClient: options.sonarClient,
+    memory: options.omegaMemory,
+    logger: options.logger,
+    resume: options.resume,
+    now: options.now,
+    signal: options.signal,
+    onGateResult: options.onGateResult,
+    onStepTransition: options.onStepTransition,
+    scoutHandler: options.scoutHandler,
+    mechanicHandler: options.mechanicHandler,
+    oracleRunner: options.oracleRunner,
+  };
+}
+
+export async function runSidecarShift(
+  options: RunnerOptions,
+): Promise<RunnerResult> {
+  // Programmatic proposer injection is the CI/unit-test API fallback.
+  // Production CLI runs use the three-agent Omega crew below.
+  if (options.proposer !== undefined) {
+    return runProposerFallbackShift(options);
+  }
+
+  return runOmegaCrewShift(toOmegaCrewOptions(options));
+}
+
+export async function resumeSidecarShift(
+  options: RunnerOptions & { shiftId?: string | undefined },
+): Promise<RunnerResult> {
+  if (options.proposer !== undefined) {
+    if (options.shiftId === undefined) {
+      throw new Error("--shift is required when resuming with a proposer");
+    }
+    return resumeProposerFallbackShift({
+      ...options,
+      shiftId: options.shiftId,
+    });
+  }
+
+  const repoPath = resolve(options.repoPath);
+  const requested = options.shiftId ?? options.runId;
+  const checkpoints = listRunCheckpoints(repoPath);
+  const matchesNewCheckpoint =
+    requested === undefined
+      ? checkpoints.some((checkpoint) => checkpoint.status !== "completed")
+      : checkpoints.some(
+          (checkpoint) =>
+            checkpoint.shiftId === requested || checkpoint.runId === requested,
+        );
+
+  if (matchesNewCheckpoint) {
+    return resumeOmegaCrewShift(
+      toOmegaCrewOptions({ ...options, repoPath }),
+    );
+  }
+
+  if (options.shiftId !== undefined) {
+    const legacyRunDir = getRunDir(
+      options.runsDir ?? "runs",
+      options.shiftId,
+    );
+    if (loadCheckpoint(legacyRunDir) !== null) {
+      return resumeProposerFallbackShift({
+        ...options,
+        shiftId: options.shiftId,
+      });
+    }
+  }
+
+  return resumeOmegaCrewShift(
+    toOmegaCrewOptions({ ...options, repoPath }),
+  );
 }

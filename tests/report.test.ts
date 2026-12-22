@@ -4,10 +4,15 @@ import { describe, expect, it } from "vitest";
 import {
   MORNING_REPORT_FILE,
   MORNING_REPORT_HTML_FILE,
+  renderDualMorningReport,
   writeDualMorningReport,
 } from "../src/report/index.js";
 import { renderHtmlReport } from "../src/report/html.js";
 import { renderMarkdownReport } from "../src/report/markdown.js";
+import {
+  deriveNeedsYouItems,
+  sonarReportStatus,
+} from "../src/report/model.js";
 import { createInitialShiftState } from "../src/state.js";
 import type {
   OracleResult,
@@ -158,6 +163,7 @@ describe("dual morning report", () => {
     expect(html).not.toContain("<script");
     expect(html).not.toContain("http://");
     expect(html).not.toContain("https://");
+    expect(renderDualMorningReport(state)).toEqual({ markdown, html });
   });
 
   it("writes both report files atomically into the run directory", () => {
@@ -177,5 +183,32 @@ describe("dual morning report", () => {
     );
 
     cleanupTempDir(runDir);
+  });
+
+  it("derives SonarQube status, issue delta, and human decision items", () => {
+    const state = buildState();
+    const withSonar: ShiftState = {
+      ...state,
+      sonar: {
+        configured: true,
+        status: "OK",
+        passed: true,
+        projectKey: "sidecar-project",
+        conditions: [],
+        fetchedAt: "2026-12-22T00:00:00.000Z",
+        initialOpenIssues: 5,
+        finalOpenIssues: 3,
+        issueDelta: -2,
+      },
+      needsYou: [],
+    };
+
+    expect(sonarReportStatus(withSonar)).toMatchObject({
+      verdict: "PASSED",
+      status: "OK",
+      delta: "-2",
+    });
+    expect(sonarReportStatus(state).verdict).toBe("NOT CONFIGURED");
+    expect(deriveNeedsYouItems(withSonar)).toHaveLength(2);
   });
 });
