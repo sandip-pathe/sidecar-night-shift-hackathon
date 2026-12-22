@@ -131,6 +131,8 @@ program
   .option("--worker <mode>", "coding worker mode: tirion or api (api is CI/test only)", "tirion")
   .option("--tirion-bin <path>", "path to the Tirion binary")
   .option("--tirion-timeout-ms <ms>", "Tirion timeout in milliseconds")
+  .option("--open-pr", "push each proven fix branch and open/update a GitHub PR via gh (falls back to local-only commit when gh is unavailable)")
+  .option("--pr-base <branch>", "base branch for PRs opened with --open-pr", "main")
   .option("--json", "emit machine-readable JSON")
   .action(async (options) => {
     const maxIssues = Number.parseInt(options.maxIssues, 10);
@@ -186,6 +188,8 @@ program
       worker,
       tirionBin: options.tirionBin,
       tirionTimeoutMs,
+      openPr: options.openPr === true,
+      prBaseBranch: options.prBase,
       onGateResult: jsonOutput ? undefined : printGateResult,
     });
 
@@ -342,6 +346,8 @@ program
   .option("--typecheck-cmd <command>", "override typecheck command")
   .option("--lint-cmd <command>", "override lint command")
   .option("--runs-dir <path>", "runs directory", "runs")
+  .option("--open-pr", "push each proven fix branch and open/update a GitHub PR via gh (falls back to local-only commit when gh is unavailable)")
+  .option("--pr-base <branch>", "base branch for PRs opened with --open-pr", "main")
   .option("--json", "emit machine-readable JSON")
   .action(async (options) => {
     const hours = Number.parseFloat(options.hours);
@@ -385,6 +391,8 @@ program
       testCommand: options.testCmd,
       typecheckCommand: options.typecheckCmd,
       lintCommand: options.lintCmd,
+      openPr: options.openPr === true,
+      prBaseBranch: options.prBase,
     });
 
     if (options.json === true) {

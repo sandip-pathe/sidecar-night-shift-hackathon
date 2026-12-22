@@ -211,6 +211,7 @@ export const FixedBranchSchema = z.object({
   commitSha: z.string().min(1),
   filesChanged: z.number().int().nonnegative(),
   diffStats: DiffStatsSchema.optional(),
+  prUrl: z.string().min(1).optional(),
   costUsd: z.number().nonnegative(),
   latencyMs: z.number().nonnegative(),
   oracleResults: z.array(OracleResultSchema),
@@ -355,6 +356,7 @@ export const IssueProgressSchema = z.object({
   flakyTests: z.array(z.string()).optional(),
   sonar: SonarQualityGateSchema.optional(),
   commitSha: z.string().min(1).optional(),
+  prUrl: z.string().min(1).optional(),
   quarantine: QuarantineEntrySchema.optional(),
   updatedAt: z.string().min(1),
 });

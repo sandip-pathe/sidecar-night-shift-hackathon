@@ -40,7 +40,8 @@ export function deriveNeedsYouItems(state: ShiftState): string[] {
 
   for (const fixed of state.fixedBranches) {
     items.push(
-      `PR-ready: ${fixed.branch} (commit ${fixed.commitSha}) for ${fixed.issueId}`,
+      `PR-ready: ${fixed.branch} (commit ${fixed.commitSha}) for ${fixed.issueId}` +
+        (fixed.prUrl === undefined ? "" : ` — ${fixed.prUrl}`),
     );
   }
 

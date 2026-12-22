@@ -178,6 +178,78 @@ function crashRecoveryCards(state: ShiftState): string {
   return entries.map(crashEntryCard).join("");
 }
 
+function linkify(value: string): string {
+  return escapeHtml(value).replace(
+    /https:\/\/[^\s]+/g,
+    (url) => `<a href="${url}">${url}</a>`,
+  );
+}
+
+function wallOfShameCards(state: ShiftState): string {
+  const caughtSlop = state.slopCaught
+    .filter((incident) => incident.blocked)
+    .flatMap((incident) =>
+      incident.findings.map((finding) => ({
+        rule: finding.ruleId,
+        location: `${finding.filePath}:${finding.line}:${finding.column}`,
+        message: finding.message,
+        outcome: `Gatekeeper rolled back attempt ${incident.attempt} for ${incident.issueId}`,
+      })),
+    );
+  const caughtQuarantine = state.quarantined.map((entry) => ({
+    rule: entry.failedGates.join(" / "),
+    location: entry.filePath,
+    message: entry.reason,
+    outcome: entry.rollbackConfirmed
+      ? "Gatekeeper rolled back the branch (rollback confirmed)"
+      : "Gatekeeper quarantined the patch (rollback unconfirmed)",
+  }));
+  const entries = [...caughtSlop, ...caughtQuarantine];
+
+  if (entries.length === 0) {
+    return "<p class=\"empty\">Nothing was caught cheating during this shift.</p>";
+  }
+
+  return entries
+    .map((entry) => [
+      "<article class=\"shame\">",
+      `<p><span class='rule'>${escapeHtml(entry.rule)}</span></p>`,
+      `<p><strong>File:</strong> <code>${escapeHtml(entry.location)}</code></p>`,
+      `<p><strong>What happened:</strong> ${escapeHtml(entry.message)}</p>`,
+      `<p><strong>Outcome:</strong> ${escapeHtml(entry.outcome)}</p>`,
+      "</article>",
+    ].join(""))
+    .join("");
+}
+
+function crashTimelineStrip(state: ShiftState): string {
+  const cycles = state.cyclesRun ?? 1;
+  const beats = Array.from({ length: cycles }, () => '<li class="beat"></li>')
+    .join("");
+  const entries = state.crashRecovery ?? [];
+
+  if (entries.length === 0) {
+    return [
+      `<ol class="timeline">${beats}</ol>`,
+      "<p class=\"empty\">Every cycle completed without a crash.</p>",
+    ].join("");
+  }
+
+  const markers = entries
+    .map((entry) => [
+      '<li class="crash">',
+      `<span class="stop">STOPPED_AT ${escapeHtml(entry.stoppedAt)}</span>`,
+      `<span class="step">step ${entry.stepIndex} of ${entry.totalSteps}</span>`,
+      entry.resumedAt === undefined
+        ? '<span class="resume pending">NOT YET RESUMED</span>'
+        : `<span class="resume">RESUMED_AT ${escapeHtml(entry.resumedAt)}</span>`,
+      "</li>",
+    ].join(""))
+    .join("");
+
+  return `<ol class="timeline">${beats}${markers}</ol>`;
+}
+
 function needsYouCards(state: ShiftState): string {
   const items = deriveNeedsYouItems(state);
 
@@ -186,7 +258,7 @@ function needsYouCards(state: ShiftState): string {
   }
 
   return `<ul>${items
-    .map((item) => `<li>${escapeHtml(item)}</li>`)
+    .map((item) => `<li>${linkify(item)}</li>`)
     .join("")}</ul>`;
 }
 
@@ -315,6 +387,65 @@ export function renderHtmlReport(inputState: ShiftState): string {
     section {
       margin-bottom: 32px;
     }
+    .shame {
+      border-color: var(--fail);
+    }
+    .shame .rule {
+      display: inline-block;
+      background: var(--fail);
+      color: var(--card);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+    }
+    .timeline {
+      list-style: none;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      padding: 0;
+      margin: 12px 0 4px;
+    }
+    .timeline .beat {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--pass);
+      border: 2px solid var(--border);
+    }
+    .timeline .crash {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      background: var(--card);
+      border: 1px solid var(--fail);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+    .timeline .crash::before {
+      content: "\\2192";
+      color: var(--fail);
+      font-weight: 700;
+    }
+    .timeline .stop {
+      color: var(--fail);
+      font-weight: 700;
+    }
+    .timeline .resume {
+      color: var(--pass);
+      font-weight: 700;
+    }
+    .timeline .resume.pending {
+      color: var(--muted);
+    }
+    .timeline .step {
+      color: var(--muted);
+    }
   </style>
 </head>
 <body>
@@ -351,8 +482,16 @@ export function renderHtmlReport(inputState: ShiftState): string {
     ${slopCards(state)}
   </section>
   <section>
+    <h2>Caught Cheating (Wall of Shame)</h2>
+    ${wallOfShameCards(state)}
+  </section>
+  <section>
     <h2>Crash &amp; Recovery Log</h2>
     ${crashRecoveryCards(state)}
+  </section>
+  <section>
+    <h2>Crash &amp; Recovery Timeline</h2>
+    ${crashTimelineStrip(state)}
   </section>
   <section>
     <h2>Needs You</h2>

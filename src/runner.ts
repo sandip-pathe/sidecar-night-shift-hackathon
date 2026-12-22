@@ -26,6 +26,11 @@ import {
 } from "./scanner.js";
 import { writeDualMorningReport } from "./report/index.js";
 import {
+  openOrUpdatePullRequest,
+  pullRequestUrl,
+  type CommandRunner,
+} from "./github/pr.js";
+import {
   FileShiftMemory,
   appendEvent,
   createInitialShiftState,
@@ -58,6 +63,7 @@ import {
 } from "./oracleEvaluation.js";
 import type {
   DiffStats,
+  FixedBranch,
   GateName,
   IssueItem,
   MemoryLesson,
@@ -108,6 +114,9 @@ export interface RunnerOptions {
   scoutHandler?: (() => Promise<ScoutResult> | ScoutResult) | undefined;
   mechanicHandler?: MechanicHandler | undefined;
   oracleRunner?: (() => Promise<OracleResult[]>) | undefined;
+  openPr?: boolean | undefined;
+  prBaseBranch?: string | undefined;
+  commandRunner?: CommandRunner | undefined;
 }
 
 export interface RunnerResult {
@@ -370,7 +379,7 @@ async function processIssue(
         );
         await switchBranch(repoPath, snapshot.baseBranch);
 
-        const fixedBranch = {
+        let fixedBranch: FixedBranch = {
           issueId: issue.id,
           branch: snapshot.branch,
           commitSha,
@@ -380,6 +389,29 @@ async function processIssue(
           latencyMs: totalLatencyMs,
           oracleResults: results,
         };
+
+        if (options.openPr === true) {
+          const handoff = await openOrUpdatePullRequest(fixedBranch, {
+            repoPath,
+            baseBranch: options.prBaseBranch,
+            runner: options.commandRunner,
+          });
+          const prUrl = pullRequestUrl(handoff);
+
+          if (prUrl !== undefined) {
+            fixedBranch = { ...fixedBranch, prUrl };
+          }
+
+          appendEvent(runDir, {
+            type: "pr_handoff",
+            issueId: issue.id,
+            data: {
+              status: handoff.status,
+              url: handoff.url ?? null,
+              reason: handoff.reason ?? null,
+            },
+          });
+        }
 
         workingState = {
           ...updateIssue(workingState, issue.id, "fixed"),

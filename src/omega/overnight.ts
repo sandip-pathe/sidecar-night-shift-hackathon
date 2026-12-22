@@ -253,6 +253,9 @@ function toCycleOptions(
     scoutHandler: options.scoutHandler,
     mechanicHandler: options.mechanicHandler,
     oracleRunner: options.oracleRunner,
+    openPr: options.openPr,
+    prBaseBranch: options.prBaseBranch,
+    commandRunner: options.commandRunner,
   };
 }
 

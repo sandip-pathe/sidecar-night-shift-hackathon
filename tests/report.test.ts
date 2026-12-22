@@ -212,3 +212,120 @@ describe("dual morning report", () => {
     expect(deriveNeedsYouItems(withSonar)).toHaveLength(2);
   });
 });
+
+describe("morning report upgrade", () => {
+  function buildEnrichedState(): ShiftState {
+    const state = buildState();
+
+    return {
+      ...state,
+      cyclesRun: 3,
+      crashRecovery: [
+        {
+          stoppedAt: "2026-12-19T03:14:00.000Z",
+          resumedAt: "2026-12-19T09:05:00.000Z",
+          step: "mechanic_fixing",
+          stepIndex: 3,
+          totalSteps: 8,
+        },
+        {
+          stoppedAt: "2026-12-19T23:59:00.000Z",
+          step: "committed",
+          stepIndex: 6,
+          totalSteps: 8,
+        },
+      ],
+      fixedBranches: state.fixedBranches.map((fixed) => ({
+        ...fixed,
+        prUrl: "https://github.com/acme/repo/pull/12",
+      })),
+    };
+  }
+
+  it("renders the Caught Cheating wall of shame with rule, file, and rollback outcome", () => {
+    const state = buildEnrichedState();
+    const markdown = renderMarkdownReport(state);
+    const html = renderHtmlReport(state);
+
+    for (const report of [markdown, html]) {
+      expect(report).toContain("Caught Cheating (Wall of Shame)");
+      expect(report).toContain("todo_fixme_stub");
+      expect(report).toContain("src/example.ts:4:1");
+      expect(report).toContain(
+        "Gatekeeper rolled back attempt 1 for issue-slop",
+      );
+      expect(report).toContain("slop_detector / tests");
+      expect(report).toContain("src/quarantine.ts");
+      expect(report).toContain(
+        "Gatekeeper rolled back the branch (rollback confirmed)",
+      );
+      expect(report).not.toContain("fw_secret_key_123");
+    }
+
+    expect(html).toContain('class="shame"');
+  });
+
+  it("renders a crash and recovery timeline with heartbeats and exact markers", () => {
+    const state = buildEnrichedState();
+    const markdown = renderMarkdownReport(state);
+    const html = renderHtmlReport(state);
+
+    for (const report of [markdown, html]) {
+      expect(report).toContain("STOPPED_AT 2026-12-19T03:14:00.000Z");
+      expect(report).toContain("RESUMED_AT 2026-12-19T09:05:00.000Z");
+      expect(report).toContain("STOPPED_AT 2026-12-19T23:59:00.000Z");
+    }
+
+    expect(markdown).toContain("Crash & Recovery Timeline");
+    expect(html).toContain("Crash &amp; Recovery Timeline");
+    expect(markdown).toContain("C1 · C2 · C3");
+    expect(markdown).toContain("NOT YET RESUMED");
+    expect(html).toContain('class="timeline"');
+    expect(html).toContain('class="beat"');
+    expect(html).toContain('class="crash"');
+    expect(html).toContain("step 3 of 8");
+  });
+
+  it("linkifies PR URLs in Needs You while staying script-free", () => {
+    const state = buildEnrichedState();
+    const markdown = renderMarkdownReport(state);
+    const html = renderHtmlReport(state);
+
+    const needsYou = deriveNeedsYouItems(state);
+    expect(
+      needsYou.some((item) =>
+        item.includes("https://github.com/acme/repo/pull/12"),
+      ),
+    ).toBe(true);
+    expect(markdown).toContain("PR-ready: sidecar/issue-fixed");
+    expect(markdown).toContain("https://github.com/acme/repo/pull/12");
+    expect(html).toContain(
+      '<a href="https://github.com/acme/repo/pull/12">https://github.com/acme/repo/pull/12</a>',
+    );
+    expect(html).not.toContain("<script");
+  });
+
+  it("shows clean empty states when nothing was caught and no crash occurred", () => {
+    const state = buildState();
+    const clean: ShiftState = {
+      ...state,
+      slopCaught: [],
+      quarantined: [],
+      crashRecovery: [],
+      cyclesRun: 2,
+    };
+    const markdown = renderMarkdownReport(clean);
+    const html = renderHtmlReport(clean);
+
+    for (const report of [markdown, html]) {
+      expect(report).toContain(
+        "Nothing was caught cheating during this shift",
+      );
+      expect(report).toContain("without a crash");
+    }
+
+    expect(markdown).toContain("C1 · C2");
+    expect(html).toContain('class="beat"');
+    expect(html).not.toContain('class="crash"');
+  });
+});

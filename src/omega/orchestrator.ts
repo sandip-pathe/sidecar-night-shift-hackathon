@@ -14,6 +14,11 @@ import {
   switchBranch,
 } from "../git.js";
 import type { GitAttemptSnapshot } from "../git.js";
+import {
+  openOrUpdatePullRequest,
+  pullRequestUrl,
+  type CommandRunner,
+} from "../github/pr.js";
 import { filterIssuesForRun } from "../issueFilter.js";
 import { EMPTY_DIFF_STATS, quarantineReason } from "../oracleEvaluation.js";
 import { applyPatchEdits } from "../patch.js";
@@ -133,6 +138,9 @@ export interface OmegaCrewRunOptions {
   scoutHandler?: (() => Promise<ScoutResult> | ScoutResult) | undefined;
   mechanicHandler?: MechanicHandler | undefined;
   oracleRunner?: (() => Promise<OracleResult[]>) | undefined;
+  openPr?: boolean | undefined;
+  prBaseBranch?: string | undefined;
+  commandRunner?: CommandRunner | undefined;
 }
 
 export interface OmegaCrewRunResult {
@@ -492,6 +500,7 @@ function reconcileStateFromCheckpoint(
         costUsd: 0,
         latencyMs: progress.tirion?.durationMs ?? 0,
         oracleResults: progress.oracleResults ?? [],
+        ...(progress.prUrl === undefined ? {} : { prUrl: progress.prUrl }),
       });
     }
 
@@ -509,7 +518,8 @@ function buildNeedsYou(state: ShiftState): string[] {
 
   for (const fixed of state.fixedBranches) {
     items.push(
-      `PR-ready: ${fixed.branch} (commit ${fixed.commitSha}) for ${fixed.issueId}`,
+      `PR-ready: ${fixed.branch} (commit ${fixed.commitSha}) for ${fixed.issueId}` +
+        (fixed.prUrl === undefined ? "" : ` — ${fixed.prUrl}`),
     );
   }
 
@@ -1266,10 +1276,43 @@ async function commitVerifiedIssue(
   }
   const commitSha = await commitAll(repoPath, `sidecar: fix ${issue.id}`);
   await switchBranch(repoPath, snapshot.baseBranch);
+
+  const fixedBranch = {
+    issueId: issue.id,
+    branch: snapshot.branch,
+    commitSha,
+    filesChanged: (progress?.diffStats ?? EMPTY_DIFF_STATS).filesChanged,
+    diffStats: progress?.diffStats ?? EMPTY_DIFF_STATS,
+    costUsd: 0,
+    latencyMs: progress?.tirion?.durationMs ?? 0,
+    oracleResults: [...oracleResults],
+  };
+  let prUrl: string | undefined;
+
+  if (options.openPr === true) {
+    const handoff = await openOrUpdatePullRequest(fixedBranch, {
+      repoPath,
+      baseBranch: options.prBaseBranch,
+      runner: options.commandRunner,
+    });
+    prUrl = pullRequestUrl(handoff);
+    logger.info(
+      `PR_HANDOFF issue=${issue.id} status=${handoff.status}${
+        handoff.url === undefined ? "" : ` url=${handoff.url}`
+      }${
+        handoff.reason === undefined ? "" : ` reason=${handoff.reason}`
+      }`,
+    );
+  }
+
   checkpoint = upsertIssueProgress(
     checkpoint,
     issue.id,
-    { status: "committed", commitSha },
+    {
+      status: "committed",
+      commitSha,
+      ...(prUrl === undefined ? {} : { prUrl }),
+    },
     now,
   );
   checkpoint = await checkpointStore.recordStep(checkpoint, {
@@ -1282,14 +1325,8 @@ async function commitVerifiedIssue(
   });
   state = updateIssueStatus(state, issue.id, "fixed", now);
   state = addFixedBranch(state, {
-    issueId: issue.id,
-    branch: snapshot.branch,
-    commitSha,
-    filesChanged: (progress?.diffStats ?? EMPTY_DIFF_STATS).filesChanged,
-    diffStats: progress?.diffStats ?? EMPTY_DIFF_STATS,
-    costUsd: 0,
-    latencyMs: progress?.tirion?.durationMs ?? 0,
-    oracleResults: [...oracleResults],
+    ...fixedBranch,
+    ...(prUrl === undefined ? {} : { prUrl }),
   });
   state = recordSlopIncidentForIssue(
     state,

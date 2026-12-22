@@ -153,6 +153,64 @@ function crashRecoverySection(state: ShiftState): string {
   return entries.map(crashEntryLine).join("\n");
 }
 
+function wallOfShameSection(state: ShiftState): string {
+  const caughtSlop = state.slopCaught
+    .filter((incident) => incident.blocked)
+    .flatMap((incident) =>
+      incident.findings.map((finding) => ({
+        ruleId: finding.ruleId,
+        location: `${finding.filePath}:${finding.line}:${finding.column}`,
+        message: finding.message,
+        outcome: `Gatekeeper rolled back attempt ${incident.attempt} for ${incident.issueId}`,
+      })),
+    );
+  const caughtQuarantine = state.quarantined.map((entry) => ({
+    ruleId: entry.failedGates.join(" / "),
+    location: entry.filePath,
+    message: entry.reason,
+    outcome: entry.rollbackConfirmed
+      ? "Gatekeeper rolled back the branch (rollback confirmed)"
+      : "Gatekeeper quarantined the patch (rollback unconfirmed)",
+  }));
+
+  if (caughtSlop.length === 0 && caughtQuarantine.length === 0) {
+    return "_Nothing was caught cheating during this shift._";
+  }
+
+  return [...caughtSlop, ...caughtQuarantine]
+    .map(
+      (entry) =>
+        `- **Rule:** \`${entry.ruleId}\` — \`${entry.location}\` — ${entry.message} — ${entry.outcome}`,
+    )
+    .join("\n");
+}
+
+function crashTimelineSection(state: ShiftState): string {
+  const cycles = state.cyclesRun ?? 1;
+  const heartbeat = Array.from(
+    { length: cycles },
+    (_, index) => `C${index + 1}`,
+  ).join(" · ");
+  const entries = state.crashRecovery ?? [];
+
+  if (entries.length === 0) {
+    return `Heartbeat: \`${heartbeat}\` — every cycle completed without a crash.`;
+  }
+
+  const markers = entries
+    .map(
+      (entry) =>
+        `- \`STOPPED_AT ${entry.stoppedAt}\` (step ${entry.stepIndex}/${entry.totalSteps}) -> \`${
+          entry.resumedAt === undefined
+            ? "NOT YET RESUMED"
+            : `RESUMED_AT ${entry.resumedAt}`
+        }\``,
+    )
+    .join("\n");
+
+  return [`Heartbeat: \`${heartbeat}\``, "", markers].join("\n");
+}
+
 function needsYouSection(state: ShiftState): string {
   const items = deriveNeedsYouItems(state);
 
@@ -219,9 +277,17 @@ export function renderMarkdownReport(inputState: ShiftState): string {
     "",
     slopSection(state),
     "",
+    "## Caught Cheating (Wall of Shame)",
+    "",
+    wallOfShameSection(state),
+    "",
     "## Crash & Recovery Log",
     "",
     crashRecoverySection(state),
+    "",
+    "## Crash & Recovery Timeline",
+    "",
+    crashTimelineSection(state),
     "",
     "## Needs You",
     "",
