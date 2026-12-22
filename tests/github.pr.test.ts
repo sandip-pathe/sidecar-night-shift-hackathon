@@ -105,6 +105,33 @@ const ghVersion: ScriptedResponse = {
   outcome: ok("gh version 2.40.0"),
 };
 
+const gitPushOk: ScriptedResponse = {
+  match: (command, args) => command === "git" && args[0] === "push",
+  outcome: ok(),
+};
+
+const ghPrListEmpty: ScriptedResponse = {
+  match: (command, args) =>
+    command === "gh" && args[0] === "pr" && args[1] === "list",
+  outcome: ok("[]"),
+};
+
+function ghPrCreate(url: string): ScriptedResponse {
+  return {
+    match: (command, args) =>
+      command === "gh" && args[0] === "pr" && args[1] === "create",
+    outcome: ok(url),
+  };
+}
+
+function ghPrView(json: string): ScriptedResponse {
+  return {
+    match: (command, args) =>
+      command === "gh" && args[0] === "pr" && args[1] === "view",
+    outcome: ok(json),
+  };
+}
+
 describe("pull request body", () => {
   it("renders the five-oracle verification table and fix metadata", () => {
     const body = renderPullRequestBody(makeFixed(), "main");
@@ -180,20 +207,9 @@ describe("openOrUpdatePullRequest", () => {
     const runner = fakeRunner(
       [
         ghVersion,
-        {
-          match: (command, args) => command === "git" && args[0] === "push",
-          outcome: ok(),
-        },
-        {
-          match: (command, args) =>
-            command === "gh" && args[0] === "pr" && args[1] === "list",
-          outcome: ok("[]"),
-        },
-        {
-          match: (command, args) =>
-            command === "gh" && args[0] === "pr" && args[1] === "create",
-          outcome: ok("https://github.com/acme/repo/pull/12"),
-        },
+        gitPushOk,
+        ghPrListEmpty,
+        ghPrCreate("https://github.com/acme/repo/pull/12"),
       ],
       calls,
     );
@@ -276,25 +292,10 @@ describe("openOrUpdatePullRequest", () => {
   it("falls back to gh pr view and parses the JSON URL cleanly", async () => {
     const runner = fakeRunner([
       ghVersion,
-      {
-        match: (command, args) => command === "git" && args[0] === "push",
-        outcome: ok(),
-      },
-      {
-        match: (command, args) =>
-          command === "gh" && args[0] === "pr" && args[1] === "list",
-        outcome: ok("[]"),
-      },
-      {
-        match: (command, args) =>
-          command === "gh" && args[0] === "pr" && args[1] === "create",
-        outcome: ok(),
-      },
-      {
-        match: (command, args) =>
-          command === "gh" && args[0] === "pr" && args[1] === "view",
-        outcome: ok('{"url":"https://github.com/acme/repo/pull/9"}'),
-      },
+      gitPushOk,
+      ghPrListEmpty,
+      ghPrCreate(""),
+      ghPrView('{"url":"https://github.com/acme/repo/pull/9"}'),
     ]);
 
     const result = await openOrUpdatePullRequest(makeFixed(), {
@@ -315,20 +316,9 @@ describe("attachPullRequestToFixedBranches", () => {
     const runner = fakeRunner(
       [
         ghVersion,
-        {
-          match: (command, args) => command === "git" && args[0] === "push",
-          outcome: ok(),
-        },
-        {
-          match: (command, args) =>
-            command === "gh" && args[0] === "pr" && args[1] === "list",
-          outcome: ok("[]"),
-        },
-        {
-          match: (command, args) =>
-            command === "gh" && args[0] === "pr" && args[1] === "create",
-          outcome: ok("https://github.com/acme/repo/pull/30"),
-        },
+        gitPushOk,
+        ghPrListEmpty,
+        ghPrCreate("https://github.com/acme/repo/pull/30"),
       ],
       calls,
     );

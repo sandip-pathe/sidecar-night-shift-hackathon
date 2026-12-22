@@ -55,3 +55,35 @@ export function deriveNeedsYouItems(state: ShiftState): string[] {
 
   return items;
 }
+
+export interface WallOfShameEntry {
+  rule: string;
+  location: string;
+  message: string;
+  outcome: string;
+}
+
+export function deriveWallOfShameEntries(
+  state: ShiftState,
+): WallOfShameEntry[] {
+  const caughtSlop = state.slopCaught
+    .filter((incident) => incident.blocked)
+    .flatMap((incident) =>
+      incident.findings.map((finding) => ({
+        rule: finding.ruleId,
+        location: `${finding.filePath}:${finding.line}:${finding.column}`,
+        message: finding.message,
+        outcome: `Gatekeeper rolled back attempt ${incident.attempt} for ${incident.issueId}`,
+      })),
+    );
+  const caughtQuarantine = state.quarantined.map((entry) => ({
+    rule: entry.failedGates.join(" / "),
+    location: entry.filePath,
+    message: entry.reason,
+    outcome: entry.rollbackConfirmed
+      ? "Gatekeeper rolled back the branch (rollback confirmed)"
+      : "Gatekeeper quarantined the patch (rollback unconfirmed)",
+  }));
+
+  return [...caughtSlop, ...caughtQuarantine];
+}

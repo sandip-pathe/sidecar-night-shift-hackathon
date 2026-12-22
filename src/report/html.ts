@@ -5,6 +5,7 @@ import type {
 } from "../types.js";
 import {
   deriveNeedsYouItems,
+  deriveWallOfShameEntries,
   sonarReportStatus,
 } from "./model.js";
 
@@ -186,25 +187,7 @@ function linkify(value: string): string {
 }
 
 function wallOfShameCards(state: ShiftState): string {
-  const caughtSlop = state.slopCaught
-    .filter((incident) => incident.blocked)
-    .flatMap((incident) =>
-      incident.findings.map((finding) => ({
-        rule: finding.ruleId,
-        location: `${finding.filePath}:${finding.line}:${finding.column}`,
-        message: finding.message,
-        outcome: `Gatekeeper rolled back attempt ${incident.attempt} for ${incident.issueId}`,
-      })),
-    );
-  const caughtQuarantine = state.quarantined.map((entry) => ({
-    rule: entry.failedGates.join(" / "),
-    location: entry.filePath,
-    message: entry.reason,
-    outcome: entry.rollbackConfirmed
-      ? "Gatekeeper rolled back the branch (rollback confirmed)"
-      : "Gatekeeper quarantined the patch (rollback unconfirmed)",
-  }));
-  const entries = [...caughtSlop, ...caughtQuarantine];
+  const entries = deriveWallOfShameEntries(state);
 
   if (entries.length === 0) {
     return "<p class=\"empty\">Nothing was caught cheating during this shift.</p>";
