@@ -1,5 +1,6 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 import { renderHtmlReport } from "./html.js";
 import { renderMarkdownReport } from "./markdown.js";
 import type { ShiftState } from "../types.js";
@@ -36,4 +37,43 @@ export function writeDualMorningReport(
   writeFileSync(htmlPath, html, "utf8");
 
   return { markdownPath, htmlPath };
+}
+
+// Newest checkpoint wins so `sidecar report` (no --shift) means "the latest
+// shift", i.e. the one from last night.
+export function findLatestShiftDir(runsDir: string): string | null {
+  if (!existsSync(runsDir)) {
+    return null;
+  }
+
+  let latest: { dir: string; mtimeMs: number } | null = null;
+
+  for (const entry of readdirSync(runsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) {
+      continue;
+    }
+
+    const statePath = join(runsDir, entry.name, "state.json");
+    if (!existsSync(statePath)) {
+      continue;
+    }
+
+    const mtimeMs = statSync(statePath).mtimeMs;
+    if (latest === null || mtimeMs > latest.mtimeMs) {
+      latest = { dir: join(runsDir, entry.name), mtimeMs };
+    }
+  }
+
+  return latest?.dir ?? null;
+}
+
+export function openReportInBrowser(htmlPath: string): boolean {
+  const result =
+    process.platform === "win32"
+      ? spawnSync("cmd", ["/c", "start", "", htmlPath], { stdio: "ignore" })
+      : process.platform === "darwin"
+        ? spawnSync("open", [htmlPath], { stdio: "ignore" })
+        : spawnSync("xdg-open", [htmlPath], { stdio: "ignore" });
+
+  return result.status === 0;
 }

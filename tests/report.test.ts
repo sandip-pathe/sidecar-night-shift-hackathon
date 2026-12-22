@@ -1,9 +1,10 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   MORNING_REPORT_FILE,
   MORNING_REPORT_HTML_FILE,
+  findLatestShiftDir,
   renderDualMorningReport,
   writeDualMorningReport,
 } from "../src/report/index.js";
@@ -346,5 +347,37 @@ describe("morning report upgrade", () => {
     expect(markdown).toContain("Ready for your review/merge: sidecar/issue-fixed");
     expect(html).not.toContain("<details");
     expect(html).not.toContain('class="crash"');
+  });
+});
+
+describe("findLatestShiftDir", () => {
+  it("returns null when the runs dir is missing or has no checkpoints", () => {
+    const root = createTempDir("sidecar-report-latest-");
+    try {
+      expect(findLatestShiftDir(join(root, "missing"))).toBeNull();
+      mkdirSync(join(root, "empty"), { recursive: true });
+      expect(findLatestShiftDir(root)).toBeNull();
+    } finally {
+      cleanupTempDir(root);
+    }
+  });
+
+  it("returns the newest checkpoint directory by state.json mtime", () => {
+    const root = createTempDir("sidecar-report-latest-");
+    try {
+      const older = join(root, "shift-old");
+      const newer = join(root, "shift-new");
+      mkdirSync(older, { recursive: true });
+      mkdirSync(newer, { recursive: true });
+      writeFileSync(join(older, "state.json"), "{}", "utf8");
+      writeFileSync(join(newer, "state.json"), "{}", "utf8");
+      const past = new Date(Date.now() - 60_000);
+      utimesSync(join(older, "state.json"), past, past);
+      mkdirSync(join(root, "not-a-shift"), { recursive: true });
+
+      expect(findLatestShiftDir(root)).toBe(newer);
+    } finally {
+      cleanupTempDir(root);
+    }
   });
 });

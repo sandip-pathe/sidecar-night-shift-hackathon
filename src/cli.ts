@@ -8,7 +8,11 @@ import {
   runSidecarShift,
 } from "./runner.js";
 import { loadCheckpoint } from "./state.js";
-import { writeDualMorningReport } from "./report/index.js";
+import {
+  findLatestShiftDir,
+  openReportInBrowser,
+  writeDualMorningReport,
+} from "./report/index.js";
 import type { OracleResult } from "./types.js";
 import type { WorkerMode } from "./types.js";
 import { runOvernightShift } from "./omega/overnight.js";
@@ -19,7 +23,9 @@ import { GhCommentClient } from "./github/comment.js";
 import { emitGitHubOutputs } from "./github/status.js";
 import { runBenchmark } from "../benchmarks/run.js";
 import { runVerify } from "./verify.js";
-import { runInit } from "./init.js";
+import { runInitWizard } from "./onboarding.js";
+import { runDoctor } from "./doctor.js";
+import { resolveNightPlan, type NightPlan } from "./shiftConfig.js";
 import { startMcpServer } from "./mcp.js";
 
 function loadLocalEnv(): void {
@@ -59,6 +65,7 @@ function printCompletion(
   console.log(`Processed issues: ${processedCount}`);
   console.log(`Markdown report: ${markdownPath}`);
   console.log(`HTML report: ${htmlPath}`);
+  console.log(chalk.dim("Open it: npx -y @sandip-pathe/sidecar report --open"));
 }
 
 function collectOption(value: string, previous: string[]): string[] {
@@ -106,6 +113,27 @@ function parseOptionalPositiveInteger(
   const parsed = Number.parseInt(value, 10);
   if (!Number.isFinite(parsed) || parsed <= 0) {
     throw new Error(`${flagName} must be a positive integer`);
+  }
+
+  return parsed;
+}
+
+function parseShiftNumber(
+  value: string,
+  flagName: string,
+  options: { allowZero?: boolean } = {},
+): number {
+  const parsed = Number.parseFloat(value);
+  const valid =
+    Number.isFinite(parsed) &&
+    (options.allowZero === true ? parsed >= 0 : parsed > 0);
+
+  if (!valid) {
+    throw new Error(
+      options.allowZero === true
+        ? `${flagName} must be a non-negative number`
+        : `${flagName} must be a positive number`,
+    );
   }
 
   return parsed;
@@ -360,18 +388,155 @@ program
     }
   });
 
+interface OvernightCommandOptions {
+  repo: string;
+  hours?: string | undefined;
+  intervalMin: string;
+  maxCycles?: string | undefined;
+  maxCostUsd?: string | undefined;
+  reserveUsd?: string | undefined;
+  maxIssues: string;
+  untilComplete?: boolean | undefined;
+  worker?: string | undefined;
+  model?: string | undefined;
+  tirionBin?: string | undefined;
+  tirionTimeoutMs?: string | undefined;
+  testCmd?: string | undefined;
+  typecheckCmd?: string | undefined;
+  lintCmd?: string | undefined;
+  runsDir: string;
+  openPr?: boolean | undefined;
+  prBase: string;
+  json?: boolean | undefined;
+}
+
+function printNightPlan(plan: NightPlan, openPr: boolean): void {
+  const reserveLabel =
+    plan.reserveUsd <= 1
+      ? `${Math.round(plan.reserveUsd * 100)}% of budget`
+      : `$${plan.reserveUsd}`;
+
+  console.log(chalk.bold("Tonight's plan"));
+  console.log(`  Window: ${plan.hours}h (${plan.sources.hours})`);
+  console.log(`  Budget: $${plan.maxCostUsd} (${plan.sources.maxCostUsd})`);
+  console.log(
+    `  Reserve for your own session: ${reserveLabel} (${plan.sources.reserveUsd})`,
+  );
+  console.log(`  Worker: ${plan.worker} (${plan.sources.worker})`);
+  console.log(
+    `  PRs: ${openPr ? "optional GitHub PRs via gh" : "local commits only (add --open-pr for optional PRs)"}`,
+  );
+
+  if (!plan.shiftConfigFound) {
+    console.log(
+      chalk.dim(
+        "  No .sidecar/config/shift.md yet — run `sidecar init` to save your own limits.",
+      ),
+    );
+  }
+}
+
+async function executeOvernightShift(
+  options: OvernightCommandOptions,
+): Promise<void> {
+  const repoPath = resolve(options.repo);
+  // Every nightly limit resolves flag > env > config > default (6h, $5, 20%).
+  const plan = resolveNightPlan({
+    repoPath,
+    hours: options.hours,
+    maxCostUsd: options.maxCostUsd,
+    reserveUsd: options.reserveUsd,
+    worker: options.worker,
+  });
+  const intervalMin = Number.parseFloat(options.intervalMin);
+  const maxIssues = Number.parseInt(options.maxIssues, 10);
+  const maxCycles = parseOptionalPositiveInteger(
+    options.maxCycles,
+    "--max-cycles",
+  );
+  const tirionTimeoutMs = parseOptionalPositiveInteger(
+    options.tirionTimeoutMs,
+    "--tirion-timeout-ms",
+  );
+
+  if (!Number.isFinite(intervalMin) || intervalMin < 0) {
+    throw new Error("--interval-min must be a non-negative number");
+  }
+
+  if (!Number.isFinite(maxIssues) || maxIssues <= 0) {
+    throw new Error("--max-issues must be a positive integer");
+  }
+
+  const worker = plan.worker;
+  assertApiWorkerAllowed(worker);
+  validateStartupModelConfig({ fallbackModel: options.model });
+
+  if (options.json !== true) {
+    printNightPlan(plan, options.openPr === true);
+  }
+
+  const result = await runOvernightShift({
+    repoPath,
+    runsDir: options.runsDir,
+    hours: plan.hours,
+    intervalMin,
+    maxCycles,
+    maxIssues,
+    maxCostUsd: plan.maxCostUsd,
+    reserveUsd: plan.reserveUsd,
+    untilComplete: options.untilComplete === true,
+    worker,
+    model: options.model,
+    tirionBin: options.tirionBin,
+    tirionTimeoutMs,
+    testCommand: options.testCmd,
+    typecheckCommand: options.typecheckCmd,
+    lintCommand: options.lintCmd,
+    openPr: options.openPr === true,
+    prBaseBranch: options.prBase,
+  });
+
+  if (options.json === true) {
+    console.log(
+      JSON.stringify(
+        {
+          cyclesRun: result.cyclesRun,
+          shiftId: result.state.shiftId,
+          fixedBranches: result.state.fixedBranches,
+          quarantined: result.state.quarantined,
+          sonar: result.state.sonar ?? null,
+          report: result.report,
+          latestReport: result.latestReport,
+          logPaths: result.logPaths,
+        },
+        null,
+        2,
+      ),
+    );
+  } else {
+    console.log(`Overnight shift complete (${result.cyclesRun} cycle(s))`);
+    console.log(`Human log: ${result.logPaths.human}`);
+    console.log(`JSONL log: ${result.logPaths.jsonl}`);
+    console.log(`Markdown report: ${result.report.markdownPath}`);
+    console.log(`HTML report: ${result.report.htmlPath}`);
+    console.log(
+      chalk.dim("Open it: npx -y @sandip-pathe/sidecar report --open"),
+    );
+  }
+}
+
 program
   .command("overnight")
   .description("Run continuous overnight Sidecar cycles with structured run logs")
   .option("--repo <path>", "target repository path", ".")
-  .requiredOption("--hours <n>", "shift duration in hours")
+  .option("--hours <n>", "shift duration in hours (flag > env > config > 6h default)")
   .option("--interval-min <m>", "poll interval in minutes", "15")
   .option("--max-cycles <n>", "maximum number of cycles (useful for smoke tests)")
-  .option("--max-cost-usd <n>", "per-cycle USD budget cap")
+  .option("--max-cost-usd <n>", "per-cycle USD budget cap (flag > env > config > $5 default)")
   .option("--reserve-usd <n>", "keep this USD amount (or fraction when <= 1) unspent")
   .option("--max-issues <count>", "maximum issues per cycle", "5")
   .option("--until-complete", "process every pending issue in each cycle")
-  .option("--worker <mode>", "coding worker mode: tirion or api (api is CI/test only)", "tirion")
+  .option("--worker <mode>", "coding worker mode: tirion or api (api is CI/test only; default: config or tirion)")
   .option("--model <id>", "Fireworks model ID for API fallback")
   .option("--tirion-bin <path>", "path to the Tirion binary")
   .option("--tirion-timeout-ms <ms>", "Tirion timeout in milliseconds")
@@ -379,123 +544,95 @@ program
   .option("--typecheck-cmd <command>", "override typecheck command")
   .option("--lint-cmd <command>", "override lint command")
   .option("--runs-dir <path>", "runs directory", "runs")
-  .option("--open-pr", "push each proven fix branch and open/update a GitHub PR via gh (falls back to local-only commit when gh is unavailable)")
+  .option("--open-pr", "optional: push each proven fix branch and open/update a GitHub PR via gh (falls back to local-only commit when gh is unavailable)")
   .option("--pr-base <branch>", "base branch for PRs opened with --open-pr", "main")
   .option("--json", "emit machine-readable JSON")
   .action(async (options) => {
-    const hours = Number.parseFloat(options.hours);
-    const intervalMin = Number.parseFloat(options.intervalMin);
-    const maxIssues = Number.parseInt(options.maxIssues, 10);
-    const maxCycles = parseOptionalPositiveInteger(
-      options.maxCycles,
-      "--max-cycles",
-    );
-    const tirionTimeoutMs = parseOptionalPositiveInteger(
-      options.tirionTimeoutMs,
-      "--tirion-timeout-ms",
-    );
+    await executeOvernightShift(options);
+  });
 
-    if (!Number.isFinite(hours) || hours <= 0) {
-      throw new Error("--hours must be a positive number");
+program
+  .command("night")
+  .description(
+    "Run tonight's bounded Sidecar shift using your onboarding config (flag > env > config > defaults)",
+  )
+  .option("--repo <path>", "target repository path", ".")
+  .option("--hours <n>", "override tonight's max window in hours")
+  .option("--interval-min <m>", "poll interval in minutes", "15")
+  .option("--max-cycles <n>", "maximum number of cycles (useful for smoke tests)")
+  .option("--max-cost-usd <n>", "override tonight's max budget in USD")
+  .option("--reserve-usd <n>", "override tonight's reserve (USD, or fraction when <= 1)")
+  .option("--max-issues <count>", "maximum issues per cycle", "5")
+  .option("--until-complete", "process every pending issue in each cycle")
+  .option("--worker <mode>", "coding worker mode: tirion or api (api is CI/test only)")
+  .option("--model <id>", "Fireworks model ID for API fallback")
+  .option("--tirion-bin <path>", "path to the Tirion binary")
+  .option("--tirion-timeout-ms <ms>", "Tirion timeout in milliseconds")
+  .option("--test-cmd <command>", "override test command")
+  .option("--typecheck-cmd <command>", "override typecheck command")
+  .option("--lint-cmd <command>", "override lint command")
+  .option("--runs-dir <path>", "runs directory", "runs")
+  .option("--open-pr", "optional showcase: push proven branches and open/update GitHub PRs via gh")
+  .option("--pr-base <branch>", "base branch for PRs opened with --open-pr", "main")
+  .option("--json", "emit machine-readable JSON")
+  .action(async (options) => {
+    await executeOvernightShift(options);
+  });
+
+program
+  .command("report")
+  .description("Regenerate the dual Morning Report (defaults to the latest shift)")
+  .option("--shift <shiftId>", "shift ID to report (defaults to the latest shift in --runs-dir)")
+  .option("--runs-dir <path>", "runs directory", "runs")
+  .option("--open", "open the HTML report in your default browser")
+  .option("--json", "emit machine-readable JSON")
+  .action((options) => {
+    const runsDir = resolve(options.runsDir);
+    const shiftId = options.shift as string | undefined;
+
+    const runDir =
+      shiftId === undefined
+        ? findLatestShiftDir(runsDir)
+        : resolve(runsDir, shiftId);
+
+    if (runDir === null) {
+      throw new Error(
+        shiftId === undefined
+          ? `No Sidecar checkpoint found under ${runsDir} — run a shift first or pass --shift <shiftId>`
+          : `No Sidecar checkpoint found for shift ${shiftId}`,
+      );
     }
 
-    if (!Number.isFinite(intervalMin) || intervalMin < 0) {
-      throw new Error("--interval-min must be a non-negative number");
+    const state = loadCheckpoint(runDir);
+
+    if (state === null) {
+      throw new Error(`No Sidecar checkpoint found for ${runDir}`);
     }
 
-    if (!Number.isFinite(maxIssues) || maxIssues <= 0) {
-      throw new Error("--max-issues must be a positive integer");
+    const report = writeDualMorningReport(runDir, state);
+    const opened =
+      options.open === true && openReportInBrowser(report.htmlPath);
+
+    if (options.open === true && !opened) {
+      console.log(chalk.yellow(`Could not open a browser; open ${report.htmlPath} manually`));
     }
-
-    const maxCostUsd =
-      options.maxCostUsd === undefined
-        ? undefined
-        : Number.parseFloat(options.maxCostUsd);
-    const reserveUsd =
-      options.reserveUsd === undefined
-        ? undefined
-        : Number.parseFloat(options.reserveUsd);
-
-    if (
-      maxCostUsd !== undefined &&
-      (!Number.isFinite(maxCostUsd) || maxCostUsd < 0)
-    ) {
-      throw new Error("--max-cost-usd must be a non-negative number");
-    }
-
-    if (
-      reserveUsd !== undefined &&
-      (!Number.isFinite(reserveUsd) || reserveUsd < 0)
-    ) {
-      throw new Error("--reserve-usd must be a non-negative number");
-    }
-
-    const worker = parseWorkerMode(options.worker);
-    assertApiWorkerAllowed(worker);
-    validateStartupModelConfig({ fallbackModel: options.model });
-    const result = await runOvernightShift({
-      repoPath: resolve(options.repo),
-      runsDir: options.runsDir,
-      hours,
-      intervalMin,
-      maxCycles,
-      maxIssues,
-      maxCostUsd,
-      reserveUsd,
-      untilComplete: options.untilComplete === true,
-      worker,
-      model: options.model,
-      tirionBin: options.tirionBin,
-      tirionTimeoutMs,
-      testCommand: options.testCmd,
-      typecheckCommand: options.typecheckCmd,
-      lintCommand: options.lintCmd,
-      openPr: options.openPr === true,
-      prBaseBranch: options.prBase,
-    });
 
     if (options.json === true) {
       console.log(
         JSON.stringify(
           {
-            cyclesRun: result.cyclesRun,
-            shiftId: result.state.shiftId,
-            fixedBranches: result.state.fixedBranches,
-            quarantined: result.state.quarantined,
-            sonar: result.state.sonar ?? null,
-            report: result.report,
-            latestReport: result.latestReport,
-            logPaths: result.logPaths,
+            shiftId: state.shiftId,
+            markdownPath: report.markdownPath,
+            htmlPath: report.htmlPath,
+            opened,
           },
           null,
           2,
         ),
       );
     } else {
-      console.log(`Overnight shift complete (${result.cyclesRun} cycle(s))`);
-      console.log(`Human log: ${result.logPaths.human}`);
-      console.log(`JSONL log: ${result.logPaths.jsonl}`);
-      console.log(`Markdown report: ${result.report.markdownPath}`);
-      console.log(`HTML report: ${result.report.htmlPath}`);
+      printCompletion(0, report.markdownPath, report.htmlPath);
     }
-  });
-
-program
-  .command("report")
-  .description("Regenerate the dual Morning Report for a completed shift")
-  .requiredOption("--shift <shiftId>", "shift ID to report")
-  .option("--runs-dir <path>", "runs directory", "runs")
-  .action((options) => {
-    const runsDir = resolve(options.runsDir);
-    const shiftId = options.shift;
-    const state = loadCheckpoint(resolve(runsDir, shiftId));
-
-    if (state === null) {
-      throw new Error(`No Sidecar checkpoint found for shift ${shiftId}`);
-    }
-
-    const report = writeDualMorningReport(resolve(runsDir, shiftId), state);
-    printCompletion(0, report.markdownPath, report.htmlPath);
   });
 
 program
@@ -688,16 +825,58 @@ program
 
 program
   .command("init")
-  .description("Create safe Sidecar config defaults, a PR workflow, and an AGENTS.md section")
+  .description("Onboarding wizard: shift limits (window/budget/reserve/worker), config defaults, PR workflow, and an AGENTS.md section")
   .option("--repo <path>", "target repository path", ".")
+  .option("--hours <n>", "max window in hours for the nightly shift (skips the prompt for this question)")
+  .option("--max-cost-usd <n>", "max budget in USD for the nightly shift (skips the prompt for this question)")
+  .option("--reserve-usd <n>", "reserve for your own session (USD, or fraction like 0.2)")
+  .option("--worker <mode>", "coding worker: tirion or api (api is CI/test only)")
+  .option("--sonar", "record the optional SonarQube gate as enabled")
+  .option("--webhook <url>", "morning report webhook URL (Discord/Slack)")
+  .option("--yes", "non-interactive: use printed defaults (6h, $5, 20% reserve) or explicit flags; never prompts")
+  .option("--hook", "install a .git/hooks/pre-push hook that runs `sidecar verify`")
+  .option("--mcp", "detect the agent and write its MCP config (.mcp.json / .cursor/mcp.json / .vscode/mcp.json)")
+  .option("--mcp-agent <agent>", "override MCP config detection: claude, cursor, or vscode")
   .option("--json", "emit machine-readable JSON")
-  .action((options) => {
-    const result = runInit({ repoPath: resolve(options.repo) });
+  .action(async (options) => {
+    if (options.mcpAgent !== undefined && !['claude', 'cursor', 'vscode'].includes(options.mcpAgent)) {
+      throw new Error("--mcp-agent must be claude, cursor, or vscode");
+    }
+
+    const interactive = options.yes !== true && process.stdin.isTTY === true;
+    const result = await runInitWizard({
+      repoPath: resolve(options.repo),
+      interactive,
+      hours:
+        options.hours === undefined
+          ? undefined
+          : parseShiftNumber(options.hours, "--hours"),
+      maxCostUsd:
+        options.maxCostUsd === undefined
+          ? undefined
+          : parseShiftNumber(options.maxCostUsd, "--max-cost-usd", { allowZero: true }),
+      reserveUsd:
+        options.reserveUsd === undefined
+          ? undefined
+          : parseShiftNumber(options.reserveUsd, "--reserve-usd", { allowZero: true }),
+      worker: parseWorkerMode(options.worker),
+      sonar: options.sonar === true ? true : undefined,
+      webhookUrl: options.webhook,
+      hook: options.hook === true,
+      mcp: options.mcp === true,
+      mcpAgent: options.mcpAgent,
+    });
 
     if (options.json === true) {
       console.log(JSON.stringify(result, null, 2));
     } else {
       console.log("Sidecar init complete");
+
+      if (!interactive) {
+        console.log(
+          `Shift plan: window ${result.plan.maxWindowHours}h, budget $${result.plan.maxBudgetUsd}, reserve ${result.plan.reserveUsd}, worker ${result.plan.worker}${result.usedDefaultsOnly ? " (printed defaults; re-run interactively or pass flags to change)" : ""}`,
+        );
+      }
 
       for (const filePath of result.created) {
         console.log(`created ${filePath}`);
@@ -710,7 +889,58 @@ program
       if (result.agentsUpdated && !result.agentsCreated) {
         console.log("updated AGENTS.md with a Verify with Sidecar section");
       }
+
+      if (result.hookInstalled) {
+        console.log(`installed ${result.hookPath} (runs sidecar verify before push)`);
+      } else if (options.hook === true) {
+        console.log(
+          result.hookPath === null
+            ? "no .git directory found — pre-push hook not installed"
+            : `kept existing ${result.hookPath}`,
+        );
+      }
+
+      if (result.mcpAction === "created") {
+        console.log(`created ${result.mcpConfigPath} for ${result.mcpAgent}`);
+      } else if (result.mcpAction === "updated") {
+        console.log(`updated ${result.mcpConfigPath} with the sidecar server`);
+      } else if (result.mcpAction === "skipped") {
+        console.log(`skipped ${result.mcpConfigPath} (sidecar already configured)`);
+      }
     }
+  });
+
+program
+  .command("doctor")
+  .description("Check node, gh, tirion, model keys, and Sidecar config (never prints secret values)")
+  .option("--repo <path>", "target repository path", ".")
+  .option("--json", "emit machine-readable JSON")
+  .action((options) => {
+    const result = runDoctor({ repoPath: resolve(options.repo) });
+
+    if (options.json === true) {
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      console.log(chalk.bold("Sidecar doctor"));
+
+      for (const check of result.checks) {
+        const mark =
+          check.status === "pass"
+            ? chalk.green("✔")
+            : check.status === "warn"
+              ? chalk.yellow("!")
+              : chalk.red("✘");
+        console.log(`${mark} ${check.name}: ${check.detail}`);
+      }
+
+      console.log(
+        result.ok
+          ? chalk.green("Sidecar is ready")
+          : chalk.red("Sidecar is not ready — fix the ✘ items above"),
+      );
+    }
+
+    process.exitCode = result.ok ? 0 : 1;
   });
 
 program

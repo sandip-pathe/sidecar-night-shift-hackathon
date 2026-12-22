@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-22c55e?style=for-the-badge&logo=opensourceinitiative&logoColor=white"></a>
-  <img alt="Tests Passing" src="https://img.shields.io/badge/tests-146%20passing-22c55e?style=for-the-badge&logo=vitest&logoColor=white">
+  <img alt="Tests Passing" src="https://img.shields.io/badge/tests-201%20passing-22c55e?style=for-the-badge&logo=vitest&logoColor=white">
   <img alt="Node 22+" src="https://img.shields.io/badge/node-22%2B-339933?style=for-the-badge&logo=node.js&logoColor=white">
   <img alt="TypeScript + Python" src="https://img.shields.io/badge/TypeScript%20%2B%20Python-3178c6?style=for-the-badge&logo=typescript&logoColor=white">
   <a href="https://sonarcloud.io/dashboard?id=YOUR_PROJECT_KEY"><img alt="SonarQube Cloud Quality Gate" src="https://sonarcloud.io/api/project_badges/measure?project=YOUR_PROJECT_KEY&amp;metric=alert_status"></a>
@@ -53,19 +53,24 @@ The Slop Detector flags TypeScript suppression directives, `as any` / `<any>`, e
 Paste this prompt into Claude Code, Cursor, or Codex:
 
 ```text
-Install Sidecar in this repo and wire it into my agent workflow:
+Install Sidecar in this repo and verify before every commit:
 
-1. Run `npx -y @sandip-pathe/sidecar init --repo .`.
-2. Add the Sidecar MCP server (`npx -y @sandip-pathe/sidecar mcp`) to Claude Code
-   `.mcp.json`, Cursor `.cursor/mcp.json`, or VS Code `.vscode/mcp.json`.
-3. Before every commit, run `npx -y @sandip-pathe/sidecar verify --repo . --json`
-   and fix every failing oracle before pushing.
+1. Run `npx -y @sandip-pathe/sidecar init --repo .` — ask me for my nightly
+   window (hours), budget (USD), reserve, and worker, or pass them as flags
+   with `--yes`.
+2. Run `npx -y @sandip-pathe/sidecar init --repo . --mcp` to write my agent's
+   MCP config (`.mcp.json` / `.cursor/mcp.json` / `.vscode/mcp.json`).
+3. Add the "Verify with Sidecar" rule from AGENTS.md to your workflow.
+4. Run `npx -y @sandip-pathe/sidecar verify --repo . --json` and fix every
+   failing oracle before pushing.
+
+Never start an overnight shift — I run `sidecar night` locally after our session.
 
 Never add @ts-ignore, as any, empty catch blocks, skipped tests,
 or suppression directives to make checks pass.
 ```
 
-`sidecar init` creates `.sidecar/config/{apply,approve,merge,risk}.md` with safe defaults, writes `.github/workflows/sidecar-pr.yml`, and appends a `Verify with Sidecar` section to `AGENTS.md` without overwriting existing user files.
+`sidecar init` runs an onboarding wizard: it asks for your **max nightly window (hours)**, **max budget (USD)**, **reserve for your own session** (USD or a fraction like `0.2` = 20%), **worker** (`tirion`, detected from PATH, or `api` for CI/tests), and optional Sonar + webhook, then persists the answers to `.sidecar/config/shift.md` alongside the existing policy files. `--yes` (agent/CI) uses the printed defaults (6h, $5, 20% reserve) or explicit flags. It also creates `.sidecar/config/{apply,approve,merge,risk}.md` with safe defaults, writes `.github/workflows/sidecar-pr.yml`, appends a `Verify with Sidecar` section to `AGENTS.md`, and never overwrites existing user files. Extras: `--hook` installs a `.git/hooks/pre-push` that runs `sidecar verify`, `--mcp` detects your agent and writes its MCP config, and `sidecar doctor` checks node/gh/tirion/keys/config (never printing secret values).
 
 ## Real Live Benchmark
 
@@ -90,14 +95,23 @@ Source: [`docs/samples/benchmark-live-summary.json`](docs/samples/benchmark-live
 ### CLI
 
 ```bash
-# Zero-config onboarding: config defaults + PR workflow + AGENTS.md section
+# Onboarding wizard: asks window (hours), budget (USD), reserve, and worker
+# and persists them to .sidecar/config/shift.md
 npx -y @sandip-pathe/sidecar init --repo .
 
 # Run all five deterministic oracles against the current diff
 npx -y @sandip-pathe/sidecar verify --repo . --json
 # exit 0 = verified, 1 = blocked/slop/failed, 2 = infra error
 
-# Full harness on any local TS/JS repo
+# Tonight's shift from your onboarding config (run locally after your session)
+npx -y @sandip-pathe/sidecar night
+# quick per-night overrides: night --hours 4 --max-cost-usd 3
+# optional showcase: night --open-pr
+
+# Open the morning report in one command
+npx -y @sandip-pathe/sidecar report --open
+
+# Reference: full harness on any local TS/JS repo
 npx -y @sandip-pathe/sidecar run --repo .
 ```
 
@@ -220,18 +234,22 @@ Omega cookbook references used for this integration:
 
 ### Continuous overnight shift
 
-Start a bounded, continuously polling shift (for example eight hours, polling every 15 minutes):
+`sidecar night` is a thin wrapper over `overnight` that reads your onboarding defaults from `.sidecar/config/shift.md`. Start a bounded, continuously polling shift:
 
 ```bash
-npm run sidecar -- overnight \
-  --repo . \
-  --hours 8 \
-  --interval-min 15 \
-  --worker tirion \
-  --open-pr
+# Tonight's plan from shift.md (window, budget, reserve, worker)
+npx -y @sandip-pathe/sidecar night --repo .
+
+# Quick per-night overrides never require re-running onboarding
+npx -y @sandip-pathe/sidecar night --repo . --hours 4 --max-cost-usd 3
+
+# Equivalent long form; --hours is optional (flag > env > config > 6h default)
+npm run sidecar -- overnight --repo . --interval-min 15 --worker tirion
 ```
 
-`--open-pr` (also available on `sidecar run`) pushes each proven `sidecar/<issue-id>` branch and opens or updates a GitHub PR via the `gh` CLI with the five-oracle verification table in the body. When `gh` is unavailable or `--open-pr` is not set, Sidecar degrades to a local-only commit and records the branch under **Needs You**. Use `--pr-base <branch>` to target a base branch other than `main`.
+Every nightly limit resolves **flag > env (`SIDECAR_HOURS`, `SIDECAR_MAX_COST_USD`, `SIDECAR_RESERVE_USD`, `SIDECAR_WORKER`) > `.sidecar/config/shift.md` > default (6h, $5, 20% reserve, tirion)**. `night` and `overnight` print tonight's plan before starting. Shutdown safety: there is no daemon — if the laptop shuts down mid-run, atomic checkpoints plus `sidecar resume` pick up at the exact next step, and the Morning Report records `STOPPED_AT` / `RESUMED_AT`.
+
+`--open-pr` (also available on `sidecar run` and optional on `night`) pushes each proven `sidecar/<issue-id>` branch and opens or updates a GitHub PR via the `gh` CLI with the five-oracle verification table in the body. Without `--open-pr` or without `gh`, Sidecar degrades to a local-only commit and records the branch under **Needs You**. Use `--pr-base <branch>` to target a base branch other than `main`.
 
 Every cycle writes:
 
@@ -322,13 +340,22 @@ Set `WEBHOOK_URL` to post a concise summary to Discord or Slack when a shift or 
 ## CLI
 
 ```bash
-# Zero-config onboarding
+# Onboarding wizard: asks window (hours), budget (USD), reserve, worker; --yes for CI
 npx -y @sandip-pathe/sidecar init --repo .
+# extras: init --hook (pre-push verify hook) | init --mcp (writes agent MCP config)
+npx -y @sandip-pathe/sidecar doctor --repo .
 
 # Fast deterministic verification with strict exit codes
 npx -y @sandip-pathe/sidecar verify --repo . --json
 
-# Full harness on any local TS/JS repo
+# Tonight's shift from shift.md (local-first; --open-pr optional)
+npx -y @sandip-pathe/sidecar night --repo .
+# quick per-night overrides: night --hours 4 --max-cost-usd 3
+
+# Open the latest morning report
+npx -y @sandip-pathe/sidecar report --open
+
+# Reference: full harness on any local TS/JS repo
 npx -y @sandip-pathe/sidecar run --repo . --max-issues 5 --json
 
 # Scan and checkpoint without calling the model
@@ -338,8 +365,8 @@ npx -y @sandip-pathe/sidecar run --repo . --dry-run
 npx -y @sandip-pathe/sidecar run --repo . --resume
 npx -y @sandip-pathe/sidecar resume --repo . --shift <shiftId>
 
-# Continuous overnight shift with logs in runs/
-npx -y @sandip-pathe/sidecar overnight --repo . --hours 8 --interval-min 15 --open-pr
+# Continuous overnight shift (flag > env > shift.md > 6h default); --open-pr optional
+npx -y @sandip-pathe/sidecar overnight --repo . --interval-min 15
 
 # Verify a PR, update the dashboard, emit 3 status signals
 npx -y @sandip-pathe/sidecar review --repo . --pr 123 --base-ref origin/main --json
@@ -415,4 +442,4 @@ Good first contributions: add a new AST slop rule, add a Python scanner pattern,
 npm run check
 ```
 
-Current suite: **33 test files, 146 tests passing** across the existing Sidecar harness plus Omega 3-agent handoffs, headless `tirion --prompt` success/timeout/non-zero handling, SonarQube Cloud API + Quality Gate parsing, atomic checkpoints + Omega memory, the SIGKILL crash/resume test, overnight cycle logs, triage-first Morning Reports (Needs You first, collapsed detail sections, crash timeline, PR links), `--open-pr` GitHub PR handoff, and Discord/Slack webhook payloads.
+Current suite: **37 test files, 201 tests passing** across the existing Sidecar harness plus Omega 3-agent handoffs, onboarding wizard + shift-config resolution chain, `init --hook` / `init --mcp`, `doctor`, headless `tirion --prompt` success/timeout/non-zero handling, SonarQube Cloud API + Quality Gate parsing, atomic checkpoints + Omega memory, the SIGKILL crash/resume test, overnight cycle logs, triage-first Morning Reports (Needs You first, collapsed detail sections, crash timeline, PR links), `--open-pr` GitHub PR handoff, and Discord/Slack webhook payloads.

@@ -1452,10 +1452,11 @@
               </h1>
               <p class="lede">
                 Sidecar is an open-source verification harness and overnight
-                hardening crew for AI-written patches. A three-agent Omega crew
-                scouts issues, runs a headless coding worker, and commits only
-                what passes five deterministic oracles and an optional SonarQube
-                Cloud Quality Gate.
+                hardening crew for AI-written patches. Run it locally after your
+                session: a three-agent Omega crew scouts issues, runs a headless
+                coding worker, and commits only what passes five deterministic
+                oracles and an optional SonarQube Cloud Quality Gate. Open GitHub
+                PRs only if you want the showcase.
               </p>
               <div class="copy-row" aria-label="Copy snippets">
                 <button type="button" class="copy-btn" data-copy-source="#agent-prompt-code">
@@ -1466,7 +1467,7 @@
                   COPY MCP JSON
                   <span class="copy-state" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true"><rect x="4.75" y="4.75" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M9.25 4.75V3.25A1.5 1.5 0 0 0 7.75 1.75H3.25A1.5 1.5 0 0 0 1.75 3.25v4.5A1.5 1.5 0 0 0 3.25 9.25h1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
                 </button>
-                <button type="button" class="copy-btn" data-copy-text="npx -y @sandip-pathe/sidecar init --repo . && npx -y @sandip-pathe/sidecar verify --repo . --json">
+                <button type="button" class="copy-btn" data-copy-text="npx -y @sandip-pathe/sidecar init --repo . && npx -y @sandip-pathe/sidecar verify --repo . --json && npx -y @sandip-pathe/sidecar night">
                   COPY CLI
                   <span class="copy-state" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true"><rect x="4.75" y="4.75" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M9.25 4.75V3.25A1.5 1.5 0 0 0 7.75 1.75H3.25A1.5 1.5 0 0 0 1.75 3.25v4.5A1.5 1.5 0 0 0 3.25 9.25h1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
                 </button>
@@ -1483,17 +1484,19 @@
                   <strong>npx -y @sandip-pathe/sidecar verify --json</strong>
                   <span class="copy-state" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true"><rect x="4.75" y="4.75" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M9.25 4.75V3.25A1.5 1.5 0 0 0 7.75 1.75H3.25A1.5 1.5 0 0 0 1.75 3.25v4.5A1.5 1.5 0 0 0 3.25 9.25h1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
                 </button>
-                <button type="button" class="cmd" data-copy-text="npx -y @sandip-pathe/sidecar run --repo .">
+                <button type="button" class="cmd" data-copy-text="npx -y @sandip-pathe/sidecar night">
                   <span class="prompt" aria-hidden="true">$</span>
-                  <strong>npx -y @sandip-pathe/sidecar run --repo .</strong>
+                  <strong>npx -y @sandip-pathe/sidecar night</strong>
                   <span class="copy-state" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true"><rect x="4.75" y="4.75" width="6.5" height="6.5" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M9.25 4.75V3.25A1.5 1.5 0 0 0 7.75 1.75H3.25A1.5 1.5 0 0 0 1.75 3.25v4.5A1.5 1.5 0 0 0 3.25 9.25h1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
                 </button>
               </div>
 
               <p class="hero-note">
-                Works on local TypeScript/JavaScript repos with an optional
-                SonarQube Cloud gate. Bring your own Fireworks or Nexus key and
-                a pluggable headless coding worker (Tirion CLI by default).
+                Run locally after your session with <code>sidecar night</code>
+                (optionally open PRs with <code>--open-pr</code>). Works on local
+                TypeScript/JavaScript repos with an optional SonarQube Cloud
+                gate. Bring your own Fireworks or Nexus key and a pluggable
+                headless coding worker (Tirion CLI by default).
               </p>
 
               
@@ -1772,10 +1775,10 @@
               </p>
             </article>
             <article class="note blue">
-              <span class="note-label">PR handoff</span>
+              <span class="note-label">Optional PR showcase</span>
               <h3>Proven branches become PRs</h3>
               <p>
-                With <code>--open-pr</code>, each proven
+                Optional: with <code>--open-pr</code>, each proven
                 <code>sidecar/&lt;issue-id&gt;</code> branch is pushed and opened
                 or updated via the <code>gh</code> CLI with the five-oracle
                 verification table in the body. Without <code>gh</code>, the
@@ -1965,8 +1968,9 @@
             </div>
           </div>
           <p class="section-lede">
-            Paste the prompt into Claude Code, Cursor, or Codex, run Sidecar
-            locally or overnight with <code>--open-pr</code>, or verify every PR.
+            Paste the prompt into Claude Code, Cursor, or Codex, run
+            <code>sidecar night</code> locally after your session, optionally open
+            PRs with <code>--open-pr</code>, or verify every PR.
             Sidecar posts or updates one
             <code>&lt;!-- sidecar-dashboard --&gt;</code> PR comment in place
             and exposes three separate signals: <code>processed_status</code>,
@@ -1980,10 +1984,12 @@
                 ><span>agent prompt</span>
               </div>
               <pre><code id="agent-prompt-code">Install Sidecar in this repo and verify before every commit:
-1. npx -y @sandip-pathe/sidecar init --repo .
-2. npx -y @sandip-pathe/sidecar mcp
-3. npx -y @sandip-pathe/sidecar verify --repo . --json
-4. For unattended hardening: npx -y @sandip-pathe/sidecar overnight --repo . --open-pr</code></pre>
+1. Run `npx -y @sandip-pathe/sidecar init --repo .` — ask me for my nightly window (hours), budget (USD), reserve, and worker, or pass them as flags with --yes.
+2. Run `npx -y @sandip-pathe/sidecar init --repo . --mcp` to write my agent's MCP config.
+3. Add the "Verify with Sidecar" rule from AGENTS.md to your workflow.
+4. Run `npx -y @sandip-pathe/sidecar verify --repo . --json` and fix every failing oracle before pushing.
+
+Never start an overnight shift — I run `sidecar night` locally after our session.</code></pre>
             </div>
             <div class="code-card alt">
               <div class="code-head">
@@ -1995,7 +2001,9 @@
                 class="footnote"
                 style="padding: 0 16px 14px; margin: 0; color: #cbd5e1"
               >
-                Tools: <code>sidecar_verify_diff</code>,
+                Run <code>init</code> first (it writes the policy files the tools
+                read); <code>init --mcp</code> detects your agent and writes this
+                file for you. Tools: <code>sidecar_verify_diff</code>,
                 <code>sidecar_scan_slop</code>, <code>sidecar_get_policy</code>.
                 Claude Code uses <code>.mcp.json</code>; VS Code / Codex uses
                 <code>.vscode/mcp.json</code> with a <code>servers</code> key.
@@ -2005,22 +2013,21 @@
           <div class="code-grid">
             <div class="code-card">
               <div class="code-head"><span>CLI</span><span>terminal</span></div>
-              <pre><code><span class="c-comment"># zero-config onboarding</span>
+              <pre><code><span class="c-comment"># onboarding wizard: asks your nightly window, budget, reserve, and worker</span>
 npx -y @sandip-pathe/sidecar init --repo .
 
 <span class="c-comment"># run all five oracles on the current diff</span>
 npx -y @sandip-pathe/sidecar verify --repo . --json
 
-<span class="c-comment"># full harness on any local repo</span>
+<span class="c-comment"># tonight's shift from your onboarding config (override: --hours 4 --max-cost-usd 3)</span>
+npx -y @sandip-pathe/sidecar night
+
+<span class="c-comment"># open the morning report</span>
+npx -y @sandip-pathe/sidecar report --open
+
+<span class="c-comment"># reference: full harness, CI fixer, MCP server (--open-pr on night/run is optional)</span>
 npx -y @sandip-pathe/sidecar run --repo . --json
-
-<span class="c-comment"># bounded overnight shift; open PRs for proven branches</span>
-npx -y @sandip-pathe/sidecar overnight --repo . --hours 8 --interval-min 15 --open-pr
-
-<span class="c-comment"># diagnose failing CI and push only a verified fix</span>
 npx -y @sandip-pathe/sidecar ci-fix --repo . --log-file ./ci-failure.log --json
-
-<span class="c-comment"># MCP stdio server for Claude Code / Cursor / Codex</span>
 npx -y @sandip-pathe/sidecar mcp
 
 <span class="c-comment"># deterministic checks used in CI</span>
