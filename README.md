@@ -223,8 +223,11 @@ npm run sidecar -- overnight \
   --repo . \
   --hours 8 \
   --interval-min 15 \
-  --worker tirion
+  --worker tirion \
+  --open-pr
 ```
+
+`--open-pr` (also available on `sidecar run`) pushes each proven `sidecar/<issue-id>` branch and opens or updates a GitHub PR via the `gh` CLI with the five-oracle verification table in the body. When `gh` is unavailable or `--open-pr` is not set, Sidecar degrades to a local-only commit and records the branch under **Needs You**. Use `--pr-base <branch>` to target a base branch other than `main`.
 
 Every cycle writes:
 
@@ -333,7 +336,7 @@ npx -y @sandip-pathe/sidecar run --repo . --resume
 npx -y @sandip-pathe/sidecar resume --repo . --shift <shiftId>
 
 # Continuous overnight shift with logs in runs/
-npx -y @sandip-pathe/sidecar overnight --repo . --hours 8 --interval-min 15
+npx -y @sandip-pathe/sidecar overnight --repo . --hours 8 --interval-min 15 --open-pr
 
 # Verify a PR, update the dashboard, emit 3 status signals
 npx -y @sandip-pathe/sidecar review --repo . --pr 123 --base-ref origin/main --json
@@ -408,4 +411,4 @@ Good first contributions: add a new AST slop rule, add a Python scanner pattern,
 npm run check
 ```
 
-Current suite: **32 test files, 132 tests passing** across the existing Sidecar harness plus Omega 3-agent handoffs, headless `tirion --prompt` success/timeout/non-zero handling, SonarQube Cloud API + Quality Gate parsing, atomic checkpoints + Omega memory, the SIGKILL crash/resume test, overnight cycle logs, upgraded Morning Reports, and Discord/Slack webhook payloads.
+Current suite: **33 test files, 145 tests passing** across the existing Sidecar harness plus Omega 3-agent handoffs, headless `tirion --prompt` success/timeout/non-zero handling, SonarQube Cloud API + Quality Gate parsing, atomic checkpoints + Omega memory, the SIGKILL crash/resume test, overnight cycle logs, upgraded Morning Reports (Wall of Shame, crash timeline, PR links), `--open-pr` GitHub PR handoff, and Discord/Slack webhook payloads.
