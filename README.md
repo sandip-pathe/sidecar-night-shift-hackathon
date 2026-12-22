@@ -21,7 +21,7 @@
 
 <p align="center">
   <a href="#30-second-quickstart"><img alt="Get Started" src="https://img.shields.io/badge/GET%20STARTED-38bdf8?style=for-the-badge&logo=rocket&logoColor=white"></a>
-  <a href="https://github.com/sandip-pathe/sidecar"><img alt="GitHub" src="https://img.shields.io/badge/GITHUB-sandip--pathe%2Fsidecar-0b1220?style=for-the-badge&logo=github&logoColor=white"></a>
+  <a href="https://github.com/sandip-pathe/sidecar-night-shift-hackathon"><img alt="GitHub" src="https://img.shields.io/badge/GITHUB-sandip--pathe%2Fsidecar--night--shift--hackathon-0b1220?style=for-the-badge&logo=github&logoColor=white"></a>
   <a href="docs/sample-report.html"><img alt="Sample Report" src="https://img.shields.io/badge/SAMPLE%20REPORT-Founder%20Truth-22c55e?style=for-the-badge&logo=html5&logoColor=white"></a>
 </p>
 
@@ -157,7 +157,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - uses: sandip-pathe/sidecar@main
+      - uses: sandip-pathe/sidecar-night-shift-hackathon@main
         env:
           FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}
         with:
@@ -185,8 +185,8 @@ Sidecar is a standalone npm package (`@sandip-pathe/sidecar`); it does not live 
 ### Setup
 
 ```bash
-git clone https://github.com/sandip-pathe/sidecar.git
-cd sidecar
+git clone https://github.com/sandip-pathe/sidecar-night-shift-hackathon.git
+cd sidecar-night-shift-hackathon
 npm ci
 cp .env.example .env
 ```
@@ -379,8 +379,8 @@ No per-seat tax. No hidden model markup. Bring your own Fireworks or Nexus key.
 Sidecar is MIT-licensed and developed in public. Bug reports, new slop rules, benchmark fixtures, language scanners, and docs fixes are all welcome.
 
 ```bash
-git clone https://github.com/sandip-pathe/sidecar.git
-cd sidecar
+git clone https://github.com/sandip-pathe/sidecar-night-shift-hackathon.git
+cd sidecar-night-shift-hackathon
 npm ci
 npm run check
 ```
@@ -389,7 +389,8 @@ Good first contributions: add a new AST slop rule, add a Python scanner pattern,
 
 ## Docs & Links
 
-- [Landing page](docs/index.html)
+- [Live landing page](https://sandip-pathe.github.io/sidecar-night-shift-hackathon/)
+- [Landing page source](docs/index.html)
 - [MCP server docs](docs/mcp.md)
 - [Contributing guide](CONTRIBUTING.md)
 - [Sample Founder Truth report](docs/sample-report.html)

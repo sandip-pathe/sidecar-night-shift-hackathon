@@ -63,7 +63,7 @@ export const DEFAULT_WORKFLOW_CONTENT = [
   "      - uses: actions/checkout@v4",
   "        with:",
   "          fetch-depth: 0",
-  "      - uses: sandip-pathe/sidecar@main",
+  "      - uses: sandip-pathe/sidecar-night-shift-hackathon@main",
   "        env:",
   "          FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}",
   "          NEXUS_API_KEY: ${{ secrets.NEXUS_API_KEY }}",

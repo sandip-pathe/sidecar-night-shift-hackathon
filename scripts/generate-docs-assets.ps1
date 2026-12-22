@@ -165,7 +165,7 @@ $g.FillRectangle($blueBrush, 52, $y2 + 10, $m2.Width + 20, $m2.Height - 8)
 $g.DrawString($line2, $font2, $whiteBrush, 64, $y2)
 
 # Subtitle
-$subtitle = 'Five deterministic oracles. Real tests. AST slop checks. Zero guesswork.'
+$subtitle = 'Three Omega agents. Five deterministic oracles. SonarQube gate. Zero guesswork.'
 $subFont = Get-FittedFont $g $subtitle 'Segoe UI' ([System.Drawing.FontStyle]::Regular) 28 1070
 $y3 = $y2 + $m2.Height + 30
 $g.DrawString($subtitle, $subFont, $mutedBrush, 60, $y3)
@@ -182,8 +182,8 @@ $taglineFont = New-Object System.Drawing.Font('Segoe UI', 19, [System.Drawing.Fo
 $g.DrawString('AI proposes. Oracles decide.', $taglineFont, $mutedBrush, 158, 556)
 
 # URL
-$urlFont = New-Object System.Drawing.Font('Consolas', 20, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
-$url = 'sandip-pathe.github.io/sidecar'
+$url = 'sandip-pathe.github.io/sidecar-night-shift-hackathon'
+$urlFont = Get-FittedFont $g $url 'Consolas' ([System.Drawing.FontStyle]::Bold) 20 540
 $sf = New-Object System.Drawing.StringFormat
 $sf.Alignment = [System.Drawing.StringAlignment]::Far
 $g.DrawString($url, $urlFont, $inkBrush, (New-Object System.Drawing.RectangleF 600, 540, 540, 40), $sf)
