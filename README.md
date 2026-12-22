@@ -8,12 +8,12 @@
 
 <p align="center">
   AI coding agents and push-and-pray PR bots can weaken tests, silence the compiler, and ship unverified guesses.<br>
-  Sidecar runs a three-agent <strong>Future AGI Omega</strong> crew, a headless <strong>Sonar Tirion</strong> coding worker, and a <strong>SonarQube Cloud</strong> Quality Gate around five deterministic oracles - and rolls back anything that fails.
+  Sidecar is a standalone npm package that runs a three-agent <strong>Future AGI Omega</strong> crew, a pluggable headless coding worker (Tirion CLI by default), and an optional <strong>SonarQube Cloud</strong> Quality Gate for the target repo around five deterministic oracles - and rolls back anything that fails.
 </p>
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-22c55e?style=for-the-badge&logo=opensourceinitiative&logoColor=white"></a>
-  <img alt="Tests Passing" src="https://img.shields.io/badge/tests-132%20passing-22c55e?style=for-the-badge&logo=vitest&logoColor=white">
+  <img alt="Tests Passing" src="https://img.shields.io/badge/tests-146%20passing-22c55e?style=for-the-badge&logo=vitest&logoColor=white">
   <img alt="Node 22+" src="https://img.shields.io/badge/node-22%2B-339933?style=for-the-badge&logo=node.js&logoColor=white">
   <img alt="TypeScript + Python" src="https://img.shields.io/badge/TypeScript%20%2B%20Python-3178c6?style=for-the-badge&logo=typescript&logoColor=white">
   <a href="https://sonarcloud.io/dashboard?id=YOUR_PROJECT_KEY"><img alt="SonarQube Cloud Quality Gate" src="https://sonarcloud.io/api/project_badges/measure?project=YOUR_PROJECT_KEY&amp;metric=alert_status"></a>
@@ -172,13 +172,15 @@ Every PR runs Sidecar live, posts or updates one living `<!-- sidecar-dashboard 
 
 > **Repo secrets:** add `FIREWORKS_API_KEY` **or** `NEXUS_API_KEY` under **Settings -> Secrets and variables -> Actions**. Optional repository variables: `FIREWORKS_MODEL`, `SIDECAR_FAST_MODEL`, `SIDECAR_STRONG_MODEL`. For CI auto-fix pushes that must retrigger downstream workflows, also add `SIDECAR_APP_TOKEN` (GitHub App token or PAT); the default `GITHUB_TOKEN` does not trigger new workflow runs after a push.
 
-## Omega + Tirion + SonarQube Cloud
+## Omega + Coding Worker + SonarQube Cloud
 
-Sidecar's autonomous loop runs as a three-agent **Future AGI Omega** crew using `@future-agi/omega-core`, `@future-agi/omega-sdk`, and `@future-agi/omega-memory`:
+Sidecar is a standalone npm package (`@sandip-pathe/sidecar`); it does not live inside Tirion or any host agent. Its autonomous loop runs as a three-agent **Future AGI Omega** crew using `@future-agi/omega-core`, `@future-agi/omega-sdk`, and `@future-agi/omega-memory`:
 
-1. **Scout Agent (Omega)** - queries the SonarQube Cloud Web API (`/api/issues/search` and `/api/qualitygates/project_status`) when `SONAR_TOKEN` is configured, runs the local lint/typecheck/failing-test/slop scanners, deduplicates findings, and persists a prioritized chore queue to disk and Omega memory. Without a token it degrades cleanly to local-only scanning.
-2. **Mechanic Agent (Omega + `tirion --prompt`)** - checks out `sidecar/<issue-id>`, builds a structured issue/file/constraint prompt, and runs the headless Sonar Tirion coding worker through `execa` with a scrubbed worker environment and timeout. `--worker=api` exists only as a CI/unit-test fallback.
-3. **Gatekeeper Agent (Omega + 5 Oracles + SonarQube Gate)** - runs `blast_radius`, `lint`, `typecheck`, `tests` (with a one-shot flake rerun filter), and `slop_detector`, then checks the SonarQube Cloud Quality Gate. A clean patch is committed on its isolated branch and marked PR-ready; any failure is rolled back and quarantined with exact evidence. `main` is never touched.
+1. **Scout Agent (Omega)** - queries the target repo's SonarQube Cloud Web API (`/api/issues/search` and `/api/qualitygates/project_status`) when `SONAR_TOKEN` is configured, runs the local lint/typecheck/failing-test/slop scanners, deduplicates findings, and persists a prioritized chore queue to disk and Omega memory. Without a token it degrades cleanly to local-only scanning.
+2. **Mechanic Agent (Omega + `tirion --prompt`)** - checks out `sidecar/<issue-id>`, builds a structured issue/file/constraint prompt, and runs the headless coding worker (`tirion --prompt` by default, path via `TIRION_BIN`) through `execa` with a scrubbed worker environment and timeout. `--worker=api` exists only as a CI/unit-test fallback.
+3. **Gatekeeper Agent (Omega + 5 Oracles + SonarQube Gate)** - runs `blast_radius`, `lint`, `typecheck`, `tests` (with a one-shot flake rerun filter), and `slop_detector`, then checks the target repo's SonarQube Cloud Quality Gate. A clean patch is committed on its isolated branch and marked PR-ready; any failure is rolled back and quarantined with exact evidence. `main` is never touched.
+
+> **Sonar boundary:** `SONAR_TOKEN` / `SONAR_PROJECT_KEY` / `SONAR_ORG` always describe the **target repo** Sidecar is working on, never Sidecar itself. Sidecar's own source is gated separately by SonarQube Cloud CI on this repository; that badge is unrelated to what Sidecar checks in your repo.
 
 ### Setup
 
@@ -195,9 +197,9 @@ Set the variables you need in `.env`:
 | --- | --- | --- |
 | `TIRION_BIN` | Yes for live worker | Tirion binary name or absolute path (default `tirion`) |
 | `OPENAI_API_KEY` / `FIREWORKS_API_KEY` | One provider key | Model credentials for Tirion / API fallback |
-| `SONAR_TOKEN` | Optional | Enables SonarQube Cloud issue + Quality Gate checks; omit for local-only scans |
-| `SONAR_PROJECT_KEY` | With `SONAR_TOKEN` | SonarQube Cloud project key |
-| `SONAR_ORG` | With `SONAR_TOKEN` | SonarQube Cloud organization key |
+| `SONAR_TOKEN` | Optional | Enables SonarQube Cloud issue + Quality Gate checks against the target repo; omit for local-only scans |
+| `SONAR_PROJECT_KEY` | With `SONAR_TOKEN` | Target repo's SonarQube Cloud project key |
+| `SONAR_ORG` | With `SONAR_TOKEN` | Target repo's SonarQube Cloud organization key |
 | `WEBHOOK_URL` | Optional | Discord or Slack incoming webhook for Morning Report summaries |
 
 Run the deterministic test suite and live CLI:
@@ -302,13 +304,12 @@ Any failed gate triggers one retry with the exact oracle output. A second failur
 
 ## Founder Truth Report
 
-Every shift writes a self-contained HTML report and Markdown handover that includes:
+Every shift writes a self-contained HTML report and Markdown handover ordered for fast morning triage - attention items first, detail collapsed and omitted when empty:
 
-1. **What Got Fixed** - issue IDs, `sidecar/<issue-id>` branch names, files changed, exact five-oracle verdicts, and SonarQube gate proof.
-2. **What Broke / What I Quarantined** - rejected patches, flaky tests, failed gates, exact reasons, proposed diffs, and rollback confirmation.
-3. **What AI Faked/Skipped (Slop Caught)** - rule, file:line, snippet, caught status.
-4. **Crash & Recovery Log** - exact `STOPPED_AT` and `RESUMED_AT step X of Y` timestamps after a pull-the-plug restart.
-5. **Needs You** - exact PR-ready branches and quarantine decisions waiting on a human.
+1. **Needs You** - PR-ready branches and quarantine decisions waiting on a human.
+2. **Proven Fixes** - issue IDs, `sidecar/<issue-id>` branch names, files changed, exact five-oracle verdicts, and PR links.
+3. **Shift at a Glance** - compact metrics plus SonarQube gate status and issue delta.
+4. **Details (collapsed in HTML, omitted when empty)** - Rolled Back (Quarantine Autopsy), Slop Caught Before Commit, Flaky Tests Observed, and Crash & Recovery Timeline with exact `STOPPED_AT` / `RESUMED_AT step X of Y` timestamps.
 
 Set `WEBHOOK_URL` to post a concise summary to Discord or Slack when a shift or overnight run finishes.
 
@@ -411,4 +412,4 @@ Good first contributions: add a new AST slop rule, add a Python scanner pattern,
 npm run check
 ```
 
-Current suite: **33 test files, 145 tests passing** across the existing Sidecar harness plus Omega 3-agent handoffs, headless `tirion --prompt` success/timeout/non-zero handling, SonarQube Cloud API + Quality Gate parsing, atomic checkpoints + Omega memory, the SIGKILL crash/resume test, overnight cycle logs, upgraded Morning Reports (Wall of Shame, crash timeline, PR links), `--open-pr` GitHub PR handoff, and Discord/Slack webhook payloads.
+Current suite: **33 test files, 146 tests passing** across the existing Sidecar harness plus Omega 3-agent handoffs, headless `tirion --prompt` success/timeout/non-zero handling, SonarQube Cloud API + Quality Gate parsing, atomic checkpoints + Omega memory, the SIGKILL crash/resume test, overnight cycle logs, triage-first Morning Reports (Needs You first, collapsed detail sections, crash timeline, PR links), `--open-pr` GitHub PR handoff, and Discord/Slack webhook payloads.

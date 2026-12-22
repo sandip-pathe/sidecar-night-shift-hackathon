@@ -4,8 +4,9 @@ import type {
   ShiftState,
 } from "../types.js";
 import {
+  countSlopFindings,
   deriveNeedsYouItems,
-  deriveWallOfShameEntries,
+  heartbeatLabel,
   sonarReportStatus,
 } from "./model.js";
 
@@ -42,26 +43,27 @@ function fixedBranchSection(state: ShiftState): string {
           oracleLine(result.gate, result.passed, result.summary, result.details),
         )
         .join("\n");
-
-      return [
+      const lines = [
         `### ${fixed.issueId}`,
         `- **Branch:** \`${fixed.branch}\``,
         `- **Commit:** \`${fixed.commitSha}\``,
         `- **Diff stat:** ${diff}`,
         `- **Files changed:** ${files}`,
         `- **Latency:** ${fixed.latencyMs}ms`,
-        "",
-        oracles,
-      ].join("\n");
+      ];
+
+      if (fixed.prUrl !== undefined) {
+        lines.push(`- **PR:** ${fixed.prUrl}`);
+      }
+
+      lines.push("", oracles);
+
+      return lines.join("\n");
     })
     .join("\n\n");
 }
 
 function slopSection(state: ShiftState): string {
-  if (state.slopCaught.length === 0) {
-    return "_No slop findings were detected by the deterministic v1 rules._";
-  }
-
   return state.slopCaught
     .flatMap((incident) =>
       incident.findings.map((finding) => {
@@ -80,10 +82,6 @@ function slopSection(state: ShiftState): string {
 }
 
 function quarantineSection(state: ShiftState): string {
-  if (state.quarantined.length === 0) {
-    return "_No issues were quarantined._";
-  }
-
   return state.quarantined
     .map((entry) => {
       const failedGates = entry.failedGates.join(", ");
@@ -127,10 +125,6 @@ function sonarSummary(state: ShiftState): string {
 function flakyTestsSection(state: ShiftState): string {
   const flakyTests = state.flakyTests ?? [];
 
-  if (flakyTests.length === 0) {
-    return "_No flaky tests were observed during this shift._";
-  }
-
   return flakyTests.map((testId) => `- \`${testId}\``).join("\n");
 }
 
@@ -144,43 +138,10 @@ function crashEntryLine(entry: CrashRecoveryEntry): string {
   return `${stopped} -> **RESUMED_AT:** \`${entry.resumedAt}\` step ${entry.stepIndex} of ${entry.totalSteps}`;
 }
 
-function crashRecoverySection(state: ShiftState): string {
-  const entries = state.crashRecovery ?? [];
-
-  if (entries.length === 0) {
-    return "_No crashes or recoveries were recorded._";
-  }
-
-  return entries.map(crashEntryLine).join("\n");
-}
-
-function wallOfShameSection(state: ShiftState): string {
-  const entries = deriveWallOfShameEntries(state);
-
-  if (entries.length === 0) {
-    return "_Nothing was caught cheating during this shift._";
-  }
-
-  return entries
-    .map(
-      (entry) =>
-        `- **Rule:** \`${entry.rule}\` — \`${entry.location}\` — ${entry.message} — ${entry.outcome}`,
-    )
-    .join("\n");
-}
-
 function crashTimelineSection(state: ShiftState): string {
   const cycles = state.cyclesRun ?? 1;
-  const heartbeat = Array.from(
-    { length: cycles },
-    (_, index) => `C${index + 1}`,
-  ).join(" · ");
+  const heartbeat = heartbeatLabel(cycles);
   const entries = state.crashRecovery ?? [];
-
-  if (entries.length === 0) {
-    return `Heartbeat: \`${heartbeat}\` — every cycle completed without a crash.`;
-  }
-
   const markers = entries
     .map(
       (entry) =>
@@ -192,7 +153,13 @@ function crashTimelineSection(state: ShiftState): string {
     )
     .join("\n");
 
-  return [`Heartbeat: \`${heartbeat}\``, "", markers].join("\n");
+  return [
+    `Heartbeat: \`${heartbeat}\``,
+    "",
+    entries.map(crashEntryLine).join("\n"),
+    "",
+    markers,
+  ].join("\n");
 }
 
 function needsYouSection(state: ShiftState): string {
@@ -205,14 +172,48 @@ function needsYouSection(state: ShiftState): string {
   return items.map((item) => `- ${item}`).join("\n");
 }
 
+function detailSections(state: ShiftState): string[] {
+  const sections: string[] = [];
+  const slopFindings = countSlopFindings(state);
+
+  if (state.quarantined.length > 0) {
+    sections.push(
+      "## Rolled Back (Quarantine Autopsy)",
+      "",
+      quarantineSection(state),
+    );
+  }
+
+  if (slopFindings > 0) {
+    sections.push("## Slop Caught Before Commit", "", slopSection(state));
+  }
+
+  const flakyTests = state.flakyTests ?? [];
+  if (flakyTests.length > 0) {
+    sections.push(
+      "## Flaky Tests Observed",
+      "",
+      flakyTestsSection(state),
+    );
+  }
+
+  const crashRecovery = state.crashRecovery ?? [];
+  if (crashRecovery.length > 0) {
+    sections.push(
+      "## Crash & Recovery Timeline",
+      "",
+      crashTimelineSection(state),
+    );
+  }
+
+  return sections;
+}
+
 export function renderMarkdownReport(inputState: ShiftState): string {
   const state = redactValue(inputState);
   const proven = state.fixedBranches.length;
   const quarantined = state.quarantined.length;
-  const slopCaught = state.slopCaught.reduce(
-    (total, incident) => total + incident.findings.length,
-    0,
-  );
+  const slopCaught = countSlopFindings(state);
   const memoryHits = state.totals.memoryHits;
   const tokens = state.totals.tokensIn + state.totals.tokensOut;
   const costPerVerifiedFix =
@@ -222,6 +223,7 @@ export function renderMarkdownReport(inputState: ShiftState): string {
     new Date(state.updatedAt).getTime() - new Date(state.startedAt).getTime(),
   );
   const cycles = state.cyclesRun ?? 1;
+  const heartbeat = heartbeatLabel(cycles);
 
   return [
     "# Sidecar Morning Report",
@@ -230,7 +232,15 @@ export function renderMarkdownReport(inputState: ShiftState): string {
     `**Repo:** \`${state.repoPath}\``,
     `**Model:** \`${state.model}\``,
     "",
-    "## Metrics",
+    "## Needs You",
+    "",
+    needsYouSection(state),
+    "",
+    "## Proven Fixes",
+    "",
+    fixedBranchSection(state),
+    "",
+    "## Shift at a Glance",
     "",
     `- Proven: **${proven}**`,
     `- Quarantined: **${quarantined}**`,
@@ -239,43 +249,9 @@ export function renderMarkdownReport(inputState: ShiftState): string {
     `- Tokens: **${tokens}**`,
     `- Cost per verified fix: **$${costPerVerifiedFix.toFixed(4)}**`,
     `- Elapsed: **${elapsedMs}ms**`,
-    `- Shift duration: **${elapsedMs}ms**`,
-    `- Cycles run: **${cycles}**`,
+    `- Cycles run: **${cycles}** — heartbeat \`${heartbeat}\``,
     `- SonarQube Quality Gate: ${sonarSummary(state)}`,
     "",
-    "## What Got Fixed (What Is Deterministically Proven to Work)",
-    "",
-    fixedBranchSection(state),
-    "",
-    "## What Broke / What I Quarantined",
-    "",
-    "### Flaky Tests Observed",
-    "",
-    flakyTestsSection(state),
-    "",
-    "### What Sidecar Refused to Touch (Quarantine Autopsy)",
-    "",
-    quarantineSection(state),
-    "",
-    "## What AI Faked/Skipped (Slop Caught)",
-    "",
-    slopSection(state),
-    "",
-    "## Caught Cheating (Wall of Shame)",
-    "",
-    wallOfShameSection(state),
-    "",
-    "## Crash & Recovery Log",
-    "",
-    crashRecoverySection(state),
-    "",
-    "## Crash & Recovery Timeline",
-    "",
-    crashTimelineSection(state),
-    "",
-    "## Needs You",
-    "",
-    needsYouSection(state),
-    "",
+    ...detailSections(state),
   ].join("\n");
 }

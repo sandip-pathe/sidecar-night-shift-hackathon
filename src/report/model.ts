@@ -31,6 +31,19 @@ export function sonarReportStatus(state: ShiftState): SonarReportStatus {
   };
 }
 
+export function countSlopFindings(state: ShiftState): number {
+  return state.slopCaught.reduce(
+    (total, incident) => total + incident.findings.length,
+    0,
+  );
+}
+
+export function heartbeatLabel(cycles: number): string {
+  return Array.from({ length: cycles }, (_, index) => `C${index + 1}`).join(
+    " · ",
+  );
+}
+
 export function deriveNeedsYouItems(state: ShiftState): string[] {
   if (state.needsYou !== undefined && state.needsYou.length > 0) {
     return [...state.needsYou];
@@ -54,36 +67,4 @@ export function deriveNeedsYouItems(state: ShiftState): string[] {
   }
 
   return items;
-}
-
-export interface WallOfShameEntry {
-  rule: string;
-  location: string;
-  message: string;
-  outcome: string;
-}
-
-export function deriveWallOfShameEntries(
-  state: ShiftState,
-): WallOfShameEntry[] {
-  const caughtSlop = state.slopCaught
-    .filter((incident) => incident.blocked)
-    .flatMap((incident) =>
-      incident.findings.map((finding) => ({
-        rule: finding.ruleId,
-        location: `${finding.filePath}:${finding.line}:${finding.column}`,
-        message: finding.message,
-        outcome: `Gatekeeper rolled back attempt ${incident.attempt} for ${incident.issueId}`,
-      })),
-    );
-  const caughtQuarantine = state.quarantined.map((entry) => ({
-    rule: entry.failedGates.join(" / "),
-    location: entry.filePath,
-    message: entry.reason,
-    outcome: entry.rollbackConfirmed
-      ? "Gatekeeper rolled back the branch (rollback confirmed)"
-      : "Gatekeeper quarantined the patch (rollback unconfirmed)",
-  }));
-
-  return [...caughtSlop, ...caughtQuarantine];
 }

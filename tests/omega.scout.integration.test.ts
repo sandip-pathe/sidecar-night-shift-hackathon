@@ -223,7 +223,7 @@ describe("Scout agent and Omega crew integration", () => {
     ) as { status: string };
     expect(checkpoint.status).toBe("completed");
     const markdown = readFileSync(result.markdownPath, "utf8");
-    expect(markdown).toContain("What Got Fixed");
+    expect(markdown).toContain("Proven Fixes");
     expect(markdown).toContain("SonarQube Quality Gate: **NOT CONFIGURED**");
     expect(markdown).toContain("Needs You");
     const log = readFileSync(result.state.logPaths?.human ?? "", "utf8");

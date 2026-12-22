@@ -134,17 +134,15 @@ function buildState(): ShiftState {
 }
 
 describe("dual morning report", () => {
-  it("renders all three Founder Truth sections, metrics, and no leaked secrets", () => {
+  it("renders the triage sections, metrics, and no leaked secrets", () => {
     const state = buildState();
     const markdown = renderMarkdownReport(state);
     const html = renderHtmlReport(state);
 
     for (const report of [markdown, html]) {
-      expect(report).toContain(
-        "What Is Deterministically Proven to Work",
-      );
-      expect(report).toContain("What AI Faked/Skipped (Slop Caught)");
-      expect(report).toContain("What Sidecar Refused to Touch (Quarantine Autopsy)");
+      expect(report).toContain("Proven Fixes");
+      expect(report).toContain("Slop Caught Before Commit");
+      expect(report).toContain("Rolled Back (Quarantine Autopsy)");
       expect(report).toContain("sidecar/issue-fixed");
       expect(report).toContain("+1/-1");
       expect(report).toContain("slop_detector");
@@ -176,10 +174,10 @@ describe("dual morning report", () => {
     expect(paths.markdownPath).toBe(markdownPath);
     expect(paths.htmlPath).toBe(htmlPath);
     expect(readFileSync(markdownPath, "utf8")).toContain(
-      "What Is Deterministically Proven to Work",
+      "Proven Fixes",
     );
     expect(readFileSync(htmlPath, "utf8")).toContain(
-      "What Sidecar Refused to Touch (Quarantine Autopsy)",
+      "Rolled Back (Quarantine Autopsy)",
     );
 
     cleanupTempDir(runDir);
@@ -242,27 +240,45 @@ describe("morning report upgrade", () => {
     };
   }
 
-  it("renders the Caught Cheating wall of shame with rule, file, and rollback outcome", () => {
+  it("reports rolled-back evidence neutrally without shaming framing", () => {
     const state = buildEnrichedState();
     const markdown = renderMarkdownReport(state);
     const html = renderHtmlReport(state);
 
     for (const report of [markdown, html]) {
-      expect(report).toContain("Caught Cheating (Wall of Shame)");
+      expect(report).toContain("Rolled Back (Quarantine Autopsy)");
       expect(report).toContain("todo_fixme_stub");
       expect(report).toContain("src/example.ts:4:1");
-      expect(report).toContain(
-        "Gatekeeper rolled back attempt 1 for issue-slop",
-      );
-      expect(report).toContain("slop_detector / tests");
+      expect(report).toContain("slop_detector, tests");
       expect(report).toContain("src/quarantine.ts");
-      expect(report).toContain(
-        "Gatekeeper rolled back the branch (rollback confirmed)",
-      );
+      expect(report).toContain("Rollback confirmed");
+      expect(report).not.toContain("Wall of Shame");
+      expect(report).not.toContain("Caught Cheating");
       expect(report).not.toContain("fw_secret_key_123");
     }
 
-    expect(html).toContain('class="shame"');
+    expect(html).not.toContain('class="shame"');
+    expect(html).toContain("<details>");
+  });
+
+  it("puts attention items first and collapses detail sections in HTML", () => {
+    const state = buildEnrichedState();
+    const markdown = renderMarkdownReport(state);
+    const html = renderHtmlReport(state);
+
+    const needsYouIndex = markdown.indexOf("## Needs You");
+    const provenIndex = markdown.indexOf("## Proven Fixes");
+    const glanceIndex = markdown.indexOf("## Shift at a Glance");
+    const detailsIndex = markdown.indexOf("## Rolled Back");
+    expect(needsYouIndex).toBeGreaterThanOrEqual(0);
+    expect(provenIndex).toBeGreaterThan(needsYouIndex);
+    expect(glanceIndex).toBeGreaterThan(provenIndex);
+    expect(detailsIndex).toBeGreaterThan(glanceIndex);
+
+    expect(html.indexOf("Needs You")).toBeLessThan(
+      html.indexOf("Proven Fixes"),
+    );
+    expect(html).not.toContain("<details open");
   });
 
   it("renders a crash and recovery timeline with heartbeats and exact markers", () => {
@@ -305,27 +321,30 @@ describe("morning report upgrade", () => {
     expect(html).not.toContain("<script");
   });
 
-  it("shows clean empty states when nothing was caught and no crash occurred", () => {
+  it("omits empty detail sections so the report stays short", () => {
     const state = buildState();
     const clean: ShiftState = {
       ...state,
       slopCaught: [],
       quarantined: [],
       crashRecovery: [],
+      flakyTests: [],
       cyclesRun: 2,
     };
     const markdown = renderMarkdownReport(clean);
     const html = renderHtmlReport(clean);
 
     for (const report of [markdown, html]) {
-      expect(report).toContain(
-        "Nothing was caught cheating during this shift",
-      );
-      expect(report).toContain("without a crash");
+      expect(report).not.toContain("Rolled Back (Quarantine Autopsy)");
+      expect(report).not.toContain("Slop Caught Before Commit");
+      expect(report).not.toContain("Crash & Recovery Timeline");
+      expect(report).not.toContain("Crash &amp; Recovery Timeline");
     }
 
     expect(markdown).toContain("C1 · C2");
-    expect(html).toContain('class="beat"');
+    expect(markdown).toContain("## Needs You");
+    expect(markdown).toContain("PR-ready: sidecar/issue-fixed");
+    expect(html).not.toContain("<details");
     expect(html).not.toContain('class="crash"');
   });
 });

@@ -173,13 +173,13 @@ describe("continuous overnight runner and Morning Report", () => {
     const html = readFileSync(result.report.htmlPath, "utf8");
     expect(markdown).toContain("Cycles run: **2**");
     expect(markdown).toContain("SonarQube Quality Gate: **PASSED**");
-    expect(markdown).toContain("What Got Fixed");
-    expect(markdown).toContain("What Broke / What I Quarantined");
-    expect(markdown).toContain("Crash & Recovery Log");
+    expect(markdown).toContain("Proven Fixes");
+    expect(markdown).toContain("Flaky Tests Observed");
+    expect(markdown).toContain("Crash & Recovery Timeline");
     expect(markdown).toContain("Needs You");
     expect(markdown).toContain("PR-ready: sidecar/issue-1");
-    expect(html).toContain("What Got Fixed");
-    expect(html).toContain("Crash &amp; Recovery Log");
+    expect(html).toContain("Proven Fixes");
+    expect(html).toContain("Crash &amp; Recovery Timeline");
     expect(html).toContain("Needs You");
     expect(html).not.toContain("<script");
     expect(html).not.toContain("http://");

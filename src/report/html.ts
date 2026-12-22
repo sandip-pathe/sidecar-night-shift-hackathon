@@ -4,8 +4,8 @@ import type {
   ShiftState,
 } from "../types.js";
 import {
+  countSlopFindings,
   deriveNeedsYouItems,
-  deriveWallOfShameEntries,
   sonarReportStatus,
 } from "./model.js";
 
@@ -16,6 +16,13 @@ function escapeHtml(value: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+function linkify(value: string): string {
+  return escapeHtml(value).replace(
+    /https:\/\/[^\s]+/g,
+    (url) => `<a href="${url}">${url}</a>`,
+  );
 }
 
 function oracleBadge(
@@ -53,6 +60,10 @@ function fixedBranchCards(state: ShiftState): string {
           : fixed.diffStats.files
               .map((file) => `<code>${escapeHtml(file.path)}</code>`)
               .join(", ");
+      const prLine =
+        fixed.prUrl === undefined
+          ? ""
+          : `<p><strong>PR:</strong> ${linkify(fixed.prUrl)}</p>`;
 
       return [
         "<article>",
@@ -66,6 +77,7 @@ function fixedBranchCards(state: ShiftState): string {
         }</p>`,
         `<p><strong>Files changed:</strong> ${files}</p>`,
         `<p><strong>Latency:</strong> ${fixed.latencyMs}ms</p>`,
+        prLine,
         "<section class=\"oracles\">",
         oracles,
         "</section>",
@@ -76,10 +88,6 @@ function fixedBranchCards(state: ShiftState): string {
 }
 
 function slopCards(state: ShiftState): string {
-  if (state.slopCaught.length === 0) {
-    return "<p class=\"empty\">No slop findings were detected by the deterministic v1 rules.</p>";
-  }
-
   return state.slopCaught
     .flatMap((incident) =>
       incident.findings.map((finding) => {
@@ -100,10 +108,6 @@ function slopCards(state: ShiftState): string {
 }
 
 function quarantineCards(state: ShiftState): string {
-  if (state.quarantined.length === 0) {
-    return "<p class=\"empty\">No issues were quarantined.</p>";
-  }
-
   return state.quarantined
     .map((entry) => {
       const failedGates = entry.failedGates.map(escapeHtml).join(", ");
@@ -147,10 +151,6 @@ function sonarVerdictText(state: ShiftState): string {
 function flakyTestsCards(state: ShiftState): string {
   const flakyTests = state.flakyTests ?? [];
 
-  if (flakyTests.length === 0) {
-    return "<p class=\"empty\">No flaky tests were observed during this shift.</p>";
-  }
-
   return `<ul>${flakyTests
     .map((testId) => `<li><code>${escapeHtml(testId)}</code></li>`)
     .join("")}</ul>`;
@@ -171,38 +171,7 @@ function crashEntryCard(entry: CrashRecoveryEntry): string {
 
 function crashRecoveryCards(state: ShiftState): string {
   const entries = state.crashRecovery ?? [];
-
-  if (entries.length === 0) {
-    return "<p class=\"empty\">No crashes or recoveries were recorded.</p>";
-  }
-
   return entries.map(crashEntryCard).join("");
-}
-
-function linkify(value: string): string {
-  return escapeHtml(value).replace(
-    /https:\/\/[^\s]+/g,
-    (url) => `<a href="${url}">${url}</a>`,
-  );
-}
-
-function wallOfShameCards(state: ShiftState): string {
-  const entries = deriveWallOfShameEntries(state);
-
-  if (entries.length === 0) {
-    return "<p class=\"empty\">Nothing was caught cheating during this shift.</p>";
-  }
-
-  return entries
-    .map((entry) => [
-      "<article class=\"shame\">",
-      `<p><span class='rule'>${escapeHtml(entry.rule)}</span></p>`,
-      `<p><strong>File:</strong> <code>${escapeHtml(entry.location)}</code></p>`,
-      `<p><strong>What happened:</strong> ${escapeHtml(entry.message)}</p>`,
-      `<p><strong>Outcome:</strong> ${escapeHtml(entry.outcome)}</p>`,
-      "</article>",
-    ].join(""))
-    .join("");
 }
 
 function crashTimelineStrip(state: ShiftState): string {
@@ -210,13 +179,6 @@ function crashTimelineStrip(state: ShiftState): string {
   const beats = Array.from({ length: cycles }, () => '<li class="beat"></li>')
     .join("");
   const entries = state.crashRecovery ?? [];
-
-  if (entries.length === 0) {
-    return [
-      `<ol class="timeline">${beats}</ol>`,
-      "<p class=\"empty\">Every cycle completed without a crash.</p>",
-    ].join("");
-  }
 
   const markers = entries
     .map((entry) => [
@@ -245,14 +207,44 @@ function needsYouCards(state: ShiftState): string {
     .join("")}</ul>`;
 }
 
+function detailBlocks(state: ShiftState): string {
+  const blocks: string[] = [];
+  const slopFindings = countSlopFindings(state);
+
+  if (state.quarantined.length > 0) {
+    blocks.push(
+      `<details><summary>Rolled Back (Quarantine Autopsy) (${state.quarantined.length})</summary>${quarantineCards(state)}</details>`,
+    );
+  }
+
+  if (slopFindings > 0) {
+    blocks.push(
+      `<details><summary>Slop Caught Before Commit (${slopFindings})</summary>${slopCards(state)}</details>`,
+    );
+  }
+
+  const flakyTests = state.flakyTests ?? [];
+  if (flakyTests.length > 0) {
+    blocks.push(
+      `<details><summary>Flaky Tests Observed (${flakyTests.length})</summary>${flakyTestsCards(state)}</details>`,
+    );
+  }
+
+  const crashRecovery = state.crashRecovery ?? [];
+  if (crashRecovery.length > 0) {
+    blocks.push(
+      `<details><summary>Crash &amp; Recovery Timeline (${crashRecovery.length})</summary>${crashTimelineStrip(state)}${crashRecoveryCards(state)}</details>`,
+    );
+  }
+
+  return blocks.join("\n  ");
+}
+
 export function renderHtmlReport(inputState: ShiftState): string {
   const state = redactValue(inputState);
   const proven = state.fixedBranches.length;
   const quarantined = state.quarantined.length;
-  const slopCaught = state.slopCaught.reduce(
-    (total, incident) => total + incident.findings.length,
-    0,
-  );
+  const slopCaught = countSlopFindings(state);
   const memoryHits = state.totals.memoryHits;
   const tokens = state.totals.tokensIn + state.totals.tokensOut;
   const costPerVerifiedFix =
@@ -312,11 +304,18 @@ export function renderHtmlReport(inputState: ShiftState): string {
     h1, h2, h3 {
       margin: 0 0 8px;
     }
+    section {
+      margin-bottom: 32px;
+    }
+    section.needs-you {
+      border-left: 4px solid var(--accent);
+      padding-left: 16px;
+    }
     .metrics {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
       gap: 8px;
-      margin-bottom: 24px;
+      margin-bottom: 16px;
     }
     .metric {
       background: var(--card);
@@ -367,22 +366,19 @@ export function renderHtmlReport(inputState: ShiftState): string {
     .empty {
       color: var(--muted);
     }
-    section {
-      margin-bottom: 32px;
+    details {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 16px;
+      margin-bottom: 12px;
     }
-    .shame {
-      border-color: var(--fail);
+    summary {
+      cursor: pointer;
+      font-weight: 600;
     }
-    .shame .rule {
-      display: inline-block;
-      background: var(--fail);
-      color: var(--card);
-      border-radius: 6px;
-      padding: 2px 8px;
-      font-size: 12px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: .04em;
+    details[open] summary {
+      margin-bottom: 12px;
     }
     .timeline {
       list-style: none;
@@ -437,49 +433,30 @@ export function renderHtmlReport(inputState: ShiftState): string {
     <h1>Sidecar Morning Report</h1>
     <p>Shift <code>${escapeHtml(state.shiftId)}</code> · Repo <code>${escapeHtml(state.repoPath)}</code> · Model <code>${escapeHtml(state.model)}</code></p>
   </header>
-  <section class="metrics" aria-label="Shift metrics">
-    <div class="metric"><strong>${proven}</strong><span>Proven</span></div>
-    <div class="metric"><strong>${quarantined}</strong><span>Quarantined</span></div>
-    <div class="metric"><strong>${slopCaught}</strong><span>Slop caught</span></div>
-    <div class="metric"><strong>${memoryHits}</strong><span>Memory hits</span></div>
-    <div class="metric"><strong>${tokens}</strong><span>Tokens</span></div>
-    <div class="metric"><strong>$${costPerVerifiedFix.toFixed(4)}</strong><span>Cost / verified fix</span></div>
-    <div class="metric"><strong>${elapsedMs}ms</strong><span>Elapsed</span></div>
-    <div class="metric"><strong>${cycles}</strong><span>Cycles run</span></div>
-    <div class="metric"><strong>${escapeHtml(sonarVerdict)}</strong><span>SonarQube gate</span></div>
-  </section>
-  <section>
-    <h2>What Got Fixed (What Is Deterministically Proven to Work)</h2>
-    ${fixedBranchCards(state)}
-  </section>
-  <section>
-    <h2>What Broke / What I Quarantined</h2>
-    <p><strong>SonarQube Quality Gate:</strong> ${escapeHtml(sonarSummaryText(state))}</p>
-    <h3>Flaky Tests Observed</h3>
-    ${flakyTestsCards(state)}
-    <h3>What Sidecar Refused to Touch (Quarantine Autopsy)</h3>
-    ${quarantineCards(state)}
-  </section>
-  <section>
-    <h2>What AI Faked/Skipped (Slop Caught)</h2>
-    ${slopCards(state)}
-  </section>
-  <section>
-    <h2>Caught Cheating (Wall of Shame)</h2>
-    ${wallOfShameCards(state)}
-  </section>
-  <section>
-    <h2>Crash &amp; Recovery Log</h2>
-    ${crashRecoveryCards(state)}
-  </section>
-  <section>
-    <h2>Crash &amp; Recovery Timeline</h2>
-    ${crashTimelineStrip(state)}
-  </section>
-  <section>
+  <section class="needs-you">
     <h2>Needs You</h2>
     ${needsYouCards(state)}
   </section>
+  <section>
+    <h2>Proven Fixes</h2>
+    ${fixedBranchCards(state)}
+  </section>
+  <section>
+    <h2>Shift at a Glance</h2>
+    <div class="metrics" aria-label="Shift metrics">
+      <div class="metric"><strong>${proven}</strong><span>Proven</span></div>
+      <div class="metric"><strong>${quarantined}</strong><span>Quarantined</span></div>
+      <div class="metric"><strong>${slopCaught}</strong><span>Slop caught</span></div>
+      <div class="metric"><strong>${memoryHits}</strong><span>Memory hits</span></div>
+      <div class="metric"><strong>${tokens}</strong><span>Tokens</span></div>
+      <div class="metric"><strong>$${costPerVerifiedFix.toFixed(4)}</strong><span>Cost / verified fix</span></div>
+      <div class="metric"><strong>${elapsedMs}ms</strong><span>Elapsed</span></div>
+      <div class="metric"><strong>${cycles}</strong><span>Cycles run</span></div>
+      <div class="metric"><strong>${escapeHtml(sonarVerdict)}</strong><span>SonarQube gate</span></div>
+    </div>
+    <p><strong>SonarQube Quality Gate:</strong> ${escapeHtml(sonarSummaryText(state))}</p>
+  </section>
+  ${detailBlocks(state)}
 </main>
 </body>
 </html>

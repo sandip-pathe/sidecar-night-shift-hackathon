@@ -293,13 +293,13 @@ describe("pull-the-plug crash and resume", () => {
       const html = readFileSync(result.htmlPath, "utf8");
       const humanLog = readFileSync(result.state.logPaths?.human ?? "", "utf8");
 
-      expect(markdown).toContain("Crash & Recovery Log");
+      expect(markdown).toContain("Crash & Recovery Timeline");
       expect(markdown).toContain("STOPPED_AT");
       expect(markdown).toContain("RESUMED_AT");
       expect(markdown).toContain("step 4 of 8");
-      expect(markdown).toContain("What Got Fixed");
+      expect(markdown).toContain("Proven Fixes");
       expect(markdown).toContain("Needs You");
-      expect(html).toContain("Crash &amp; Recovery Log");
+      expect(html).toContain("Crash &amp; Recovery Timeline");
       expect(html).toContain("STOPPED_AT");
       expect(html).toContain("RESUMED_AT");
       expect(html).not.toContain("<script");
