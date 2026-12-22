@@ -7,7 +7,7 @@
     <title>Sidecar — Verify AI code before it hits main</title>
     <meta
       name="description"
-      content="Sidecar is an MIT-licensed verification harness and overnight hardening crew for AI-written patches. Three Omega agents, five deterministic oracles, and an optional SonarQube Cloud gate run real tests and AST slop checks before anything is committed."
+      content="Sidecar fixes issues in your repo overnight and commits only what real tests, lint, typecheck, and slop gates prove. Open source, MIT."
     />
     <meta
       name="robots"
@@ -39,7 +39,7 @@
     />
     <meta
       property="og:description"
-      content="Sidecar is an MIT-licensed verification harness and overnight hardening crew for AI-written patches. Three Omega agents, five deterministic oracles, and an optional SonarQube Cloud gate run real tests and AST slop checks before anything is committed."
+      content="Sidecar fixes issues in your repo overnight and commits only what real tests, lint, typecheck, and slop gates prove. Open source, MIT."
     />
     <meta property="og:url" content="https://sandip-pathe.github.io/sidecar-night-shift-hackathon/" />
     <meta
@@ -60,7 +60,7 @@
     />
     <meta
       name="twitter:description"
-      content="Sidecar is an MIT-licensed verification harness and overnight hardening crew for AI-written patches. Three Omega agents, five deterministic oracles, and an optional SonarQube Cloud gate run real tests and AST slop checks before anything is committed."
+      content="Sidecar fixes issues in your repo overnight and commits only what real tests, lint, typecheck, and slop gates prove. Open source, MIT."
     />
     <meta
       name="twitter:image"
@@ -77,7 +77,7 @@
         "name": "Sidecar",
         "alternateName": "Sidecar verification harness",
         "url": "https://sandip-pathe.github.io/sidecar-night-shift-hackathon/",
-        "description": "Sidecar is an MIT-licensed verification harness and overnight hardening crew for AI-written patches. Three Omega agents, five deterministic oracles, and an optional SonarQube Cloud gate run real tests and AST slop checks before anything is committed.",
+        "description": "Sidecar fixes issues in your repo overnight and commits only what real tests, lint, typecheck, and slop gates prove. Open source, MIT.",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Linux, macOS, Windows",
         "isAccessibleForFree": true,
@@ -1445,12 +1445,8 @@
                 Verify AI code <span class="hl">before it hits main.</span>
               </h1>
               <p class="lede">
-                Sidecar is an open-source verification harness and overnight
-                hardening crew for AI-written patches. Run it locally after your
-                session: a three-agent Omega crew scouts issues, runs a headless
-                coding worker, and commits only what passes five deterministic
-                oracles and an optional SonarQube Cloud Quality Gate. Open GitHub
-                PRs only if you want the showcase.
+                A three-agent crew that fixes issues overnight and commits only
+                what real tests, lint, and typecheck prove.
               </p>
               <div class="copy-row" aria-label="Copy snippets">
                 <button type="button" class="copy-btn" data-copy-source="#agent-prompt-code">
@@ -1486,11 +1482,8 @@
               </div>
 
               <p class="hero-note">
-                Run locally after your session with <code>sidecar night</code>
-                (optionally open PRs with <code>--open-pr</code>). Works on local
-                TypeScript/JavaScript repos with an optional SonarQube Cloud
-                gate. Bring your own Fireworks or Nexus key and a pluggable
-                headless coding worker (Tirion CLI by default).
+                Run <code>sidecar night</code> after your session. TypeScript/JavaScript
+                repos, optional SonarQube gate, bring your own Fireworks or Nexus key.
               </p>
 
               
