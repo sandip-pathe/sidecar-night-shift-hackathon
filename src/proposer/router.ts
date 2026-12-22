@@ -70,12 +70,12 @@ export class ModelResponseValidationError extends Error {
 
 function stripJsonFence(content: string): string {
   const trimmed = content.trim();
-  const wholeFence = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+  const wholeFence = /^```(?:json)?([\s\S]*?)```$/i.exec(trimmed);
   if (wholeFence?.[1] !== undefined) {
     return wholeFence[1].trim();
   }
 
-  const embeddedFence = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed);
+  const embeddedFence = /```(?:json)?([\s\S]*?)```/i.exec(trimmed);
   if (embeddedFence?.[1] !== undefined) {
     return embeddedFence[1].trim();
   }

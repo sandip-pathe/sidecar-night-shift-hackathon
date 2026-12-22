@@ -67,7 +67,7 @@ export class SidecarOmegaMemory {
   public readonly filePath: string;
   private readonly store: MemoryConnector;
   private readonly persistSnapshot: boolean;
-  private readonly ready: Promise<void>;
+  private ready: Promise<void> | undefined;
 
   public constructor(filePath: string) {
     this.filePath = filePath;
@@ -76,7 +76,6 @@ export class SidecarOmegaMemory {
     this.store = this.persistSnapshot
       ? new InMemoryMemoryStore({ readLog: false })
       : new FileMemoryStore(filePath, { readLog: false });
-    this.ready = this.restoreWindowsSnapshot();
   }
 
   public async recordQueue(
@@ -175,7 +174,7 @@ export class SidecarOmegaMemory {
     queryText: string,
     limit = 20,
   ): Promise<MemorySearchResult[]> {
-    await this.ready;
+    await this.ensureReady();
     return this.store.search({
       text: queryText,
       scopes: ["global"],
@@ -185,7 +184,7 @@ export class SidecarOmegaMemory {
   }
 
   public async list(): Promise<readonly MemoryRecord[]> {
-    await this.ready;
+    await this.ensureReady();
     return this.store.list("global");
   }
 
@@ -195,7 +194,7 @@ export class SidecarOmegaMemory {
     tags: string[];
     metadata: JsonObject;
   }): Promise<MemoryRecord> {
-    await this.ready;
+    await this.ensureReady();
     const record = await this.store.put(
       createMemoryRecord({
         scope: "global",
@@ -215,6 +214,14 @@ export class SidecarOmegaMemory {
     }
 
     return record;
+  }
+
+  private ensureReady(): Promise<void> {
+    if (this.ready === undefined) {
+      this.ready = this.restoreWindowsSnapshot();
+    }
+
+    return this.ready;
   }
 
   private async restoreWindowsSnapshot(): Promise<void> {

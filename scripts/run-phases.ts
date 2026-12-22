@@ -10,7 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, resolve, sep } from "node:path";
 import { z } from "zod";
 
 const PhaseSchema = z.object({
@@ -48,8 +48,28 @@ function resolveExecutable(command: string): string {
   return command;
 }
 
+function resolveRepoPath(rawPath: string, optionName: string): string {
+  const base = resolve(process.cwd());
+  const absolutePath = resolve(base, rawPath);
+  const comparableBase =
+    process.platform === "win32" ? base.toLowerCase() : base;
+  const comparablePath =
+    process.platform === "win32" ? absolutePath.toLowerCase() : absolutePath;
+
+  if (
+    comparablePath !== comparableBase &&
+    !comparablePath.startsWith(`${comparableBase}${sep}`)
+  ) {
+    throw new Error(
+      `${optionName} must stay inside the repository: ${rawPath}`,
+    );
+  }
+
+  return absolutePath;
+}
+
 function loadPlan(planPath: string): Phase[] {
-  const absolutePath = resolve(planPath);
+  const absolutePath = resolveRepoPath(planPath, "--plan");
 
   if (!existsSync(absolutePath)) {
     throw new Error(`Phase plan not found: ${planPath}`);
@@ -70,7 +90,7 @@ function createState(): PhaseState {
 }
 
 function loadState(statePath: string): PhaseState {
-  const absolutePath = resolve(statePath);
+  const absolutePath = resolveRepoPath(statePath, "--state-file");
 
   if (!existsSync(absolutePath)) {
     return createState();
@@ -82,7 +102,7 @@ function loadState(statePath: string): PhaseState {
 }
 
 function saveState(statePath: string, state: PhaseState): void {
-  const absolutePath = resolve(statePath);
+  const absolutePath = resolveRepoPath(statePath, "--state-file");
   const directory = dirname(absolutePath);
   const temporaryPath = `${absolutePath}.tmp`;
 
@@ -198,7 +218,7 @@ async function main(): Promise<void> {
   }
 
   if (options.reset === true) {
-    rmSync(resolve(options.stateFile), { force: true });
+    rmSync(resolveRepoPath(options.stateFile, "--state-file"), { force: true });
   }
 
   let state = loadState(options.stateFile);

@@ -70,7 +70,7 @@ export function parseTypeScriptDiagnostics(
   output: string,
 ): DiagnosticFinding[] {
   const pattern =
-    /^(.+?)\((\d+),(\d+)\):\s*(error|warning)\s+(TS\d+):\s*(.+)$/gm;
+    /^([^(]+)\((\d+),(\d+)\):\s*(error|warning)\s+(TS\d+):\s*(\S.*)$/gm;
   const findings: DiagnosticFinding[] = [];
   let match: RegExpExecArray | null;
 
@@ -103,17 +103,15 @@ export function parseEslintDiagnostics(
   let currentFile: string | undefined;
 
   for (const rawLine of output.split(/\r?\n/)) {
-    const compact = /^(.+?):(\d+):(\d+):\s+(error|warning)\s+(.+)$/.exec(
-      rawLine,
-    );
+    const compact = /:(\d+):(\d+):\s+(error|warning)\s+(\S.*)$/.exec(rawLine);
 
     if (compact !== null) {
-      const filePath = compact[1]?.trim();
-      const line = Number.parseInt(compact[2] ?? "1", 10);
-      const column = Number.parseInt(compact[3] ?? "1", 10);
-      const severity = compact[4] ?? "error";
-      const rawMessage = compact[5]?.trim() ?? "";
-      const ruleMatch = /\s+\[([^\]]+)\]$/.exec(rawMessage);
+      const filePath = rawLine.slice(0, compact.index).trim();
+      const line = Number.parseInt(compact[1] ?? "1", 10);
+      const column = Number.parseInt(compact[2] ?? "1", 10);
+      const severity = compact[3] ?? "error";
+      const rawMessage = compact[4]?.trim() ?? "";
+      const ruleMatch = /\s\[([^\]]+)\]$/.exec(rawMessage);
       const ruleId = ruleMatch?.[1] ?? "eslint";
       const message =
         ruleMatch?.index === undefined
@@ -145,7 +143,7 @@ export function parseEslintDiagnostics(
       continue;
     }
 
-    const stylish = /^\s+(\d+):(\d+)\s+(error|warning)\s+(.+)$/.exec(rawLine);
+    const stylish = /^\s+(\d+):(\d+)\s+(error|warning)\s+(\S.*)$/.exec(rawLine);
 
     if (stylish === null || currentFile === undefined) {
       continue;

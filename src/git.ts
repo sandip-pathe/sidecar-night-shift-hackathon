@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { execa } from "execa";
+import { compareStrings } from "./compare.js";
 import type { DiffFileStat, DiffStats } from "./types.js";
 
 const GIT_TIMEOUT_MS = 30_000;
@@ -344,7 +345,7 @@ export async function listUntrackedFiles(repoPath: string): Promise<string[]> {
   return stdout
     .split("\0")
     .filter((path) => path.length > 0)
-    .sort();
+    .sort(compareStrings);
 }
 
 export async function createBranchIsolation(
@@ -488,7 +489,7 @@ async function listChangedTrackedPaths(
         .map((path) => path.trim())
         .filter((path) => path.length > 0),
     ),
-  ).sort();
+  ).sort(compareStrings);
 }
 
 async function pathExistsInCommit(

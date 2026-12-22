@@ -9,6 +9,7 @@ import {
   sep,
 } from "node:path";
 import * as ts from "typescript";
+import { compareStrings } from "../compare.js";
 import type { OracleResult, SlopFinding, SlopRuleId } from "../types.js";
 
 const IGNORED_DIRECTORIES = new Set([
@@ -106,7 +107,7 @@ function walkFiles(repoPath: string): string[] {
   }
 
   visit(repoPath);
-  return files.sort();
+  return files.sort(compareStrings);
 }
 
 function isTestFile(filePath: string): boolean {
@@ -1062,7 +1063,7 @@ export function collectSlopFindings(
         isPythonFile(filePath) ||
         isAgentInstructionFile(filePath),
     )
-    .sort();
+    .sort(compareStrings);
   const testIndex = buildTestIndex(repoPath);
   const findings = candidates.flatMap((filePath) =>
     collectFindingsForFile(repoPath, filePath, testIndex),
@@ -1088,7 +1089,7 @@ export function collectSlopBaselineFingerprints(
         (finding) => finding.fingerprint,
       ),
     ),
-  ).sort();
+  ).sort(compareStrings);
 }
 
 export function runSlopDetectorOracle(

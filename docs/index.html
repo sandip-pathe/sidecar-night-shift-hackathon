@@ -2218,7 +2218,7 @@ npm run sidecar -- run --repo . --dry-run</code></pre>
             let text = literal || "";
             if (selector) {
               const source = document.querySelector(selector);
-              text = source ? source.textContent.replace(/\s+$/, "") : "";
+              text = source ? source.textContent.trimEnd() : "";
             }
             try {
               await copyText(text);
