@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/sidecar-banner.svg" alt="Sidecar — AI proposes. Deterministic oracles decide." width="100%">
+  <img src="docs/assets/readme-hero.webp" alt="Sidecar — Verify AI code before it hits main." width="100%">
 </p>
 
 # Sidecar
