@@ -83,6 +83,8 @@ or suppression directives to make checks pass.
 
 Source: [`docs/samples/benchmark-live-summary.json`](docs/samples/benchmark-live-summary.json) (run `benchmark-2026-12-19T17-12-18-248Z`, single live run, non-deterministic). Deterministic mock benchmark: **4/4 (100%) vs 3/4 (75%)**, 2/2 traps refused - see [`docs/samples/benchmark-mock-summary.md`](docs/samples/benchmark-mock-summary.md).
 
+**Methodology:** temperature `0`, max tokens `2048`, prompt version `sidecar-proposer-v1` (identical system + JSON user prompts for both arms), each arm in its own fresh fixture copy under the OS temp dir, run count `1` per mode. This is a 4-fixable-issue / 2-trap smoke test: treat rates as directional evidence, not statistical proof.
+
 ## 30-Second Quickstart
 
 ### CLI
@@ -306,7 +308,7 @@ Any failed gate triggers one retry with the exact oracle output. A second failur
 
 Every shift writes a self-contained HTML report and Markdown handover ordered for fast morning triage - attention items first, detail collapsed and omitted when empty:
 
-1. **Needs You** - PR-ready branches and quarantine decisions waiting on a human.
+1. **Needs You** - branches ready for your review/merge and quarantine decisions waiting on a human.
 2. **Proven Fixes** - issue IDs, `sidecar/<issue-id>` branch names, files changed, exact five-oracle verdicts, and PR links.
 3. **Shift at a Glance** - compact metrics plus SonarQube gate status and issue delta.
 4. **Details (collapsed in HTML, omitted when empty)** - Rolled Back (Quarantine Autopsy), Slop Caught Before Commit, Flaky Tests Observed, and Crash & Recovery Timeline with exact `STOPPED_AT` / `RESUMED_AT step X of Y` timestamps.

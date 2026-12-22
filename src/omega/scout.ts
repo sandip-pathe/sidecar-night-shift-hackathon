@@ -1,7 +1,10 @@
 import { isProtectedPath } from "../oracles/blastRadius.js";
 import { isSafeRelativePath } from "../patch.js";
 import { redactSecrets } from "../redact.js";
-import { scanRepositoryWithBaseline } from "../scanner.js";
+import {
+  ensureUniqueIssueIds,
+  scanRepositoryWithBaseline,
+} from "../scanner.js";
 import {
   SonarQubeCloudClient,
   sonarIssueToIssueItem,
@@ -25,6 +28,7 @@ const CATEGORY_PRIORITY: Record<IssueCategory, number> = {
 
 export interface ScoutOptions {
   repoPath: string;
+  shiftId?: string | undefined;
   sonarClient?: SonarQubeCloudClient | undefined;
   typecheckCommand?: string | undefined;
   lintCommand?: string | undefined;
@@ -205,7 +209,8 @@ export async function runScout(options: ScoutOptions): Promise<ScoutResult> {
   const combined = dedupeIssues([...localIssues, ...sonarIssues]).filter(
     (issue) => isSafeQueuePath(issue.filePath),
   );
-  const sorted = sortChoreQueue(combined);
+  const unique = ensureUniqueIssueIds(combined, options.shiftId ?? "shift");
+  const sorted = sortChoreQueue(unique);
   const maxQueueSize = options.maxQueueSize ?? 50;
   const queue = sorted.slice(0, maxQueueSize);
   const initialOpenIssues =

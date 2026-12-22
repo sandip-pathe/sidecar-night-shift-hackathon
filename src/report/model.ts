@@ -53,17 +53,21 @@ export function deriveNeedsYouItems(state: ShiftState): string[] {
 
   for (const fixed of state.fixedBranches) {
     items.push(
-      `PR-ready: ${fixed.branch} (commit ${fixed.commitSha}) for ${fixed.issueId}` +
+      `Ready for your review/merge: ${fixed.branch} (commit ${fixed.commitSha}) for ${fixed.issueId}` +
         (fixed.prUrl === undefined ? "" : ` — ${fixed.prUrl}`),
     );
   }
 
   for (const entry of state.quarantined) {
-    items.push(`Review quarantine for ${entry.issueId}: ${entry.reason}`);
+    items.push(
+      `Decision needed: review quarantine for ${entry.issueId}: ${entry.reason}`,
+    );
   }
 
   if (state.sonar?.configured === true && !state.sonar.passed) {
-    items.push(`Review SonarQube Cloud Quality Gate: ${state.sonar.status}`);
+    items.push(
+      `Decision needed: review SonarQube Cloud Quality Gate: ${state.sonar.status}`,
+    );
   }
 
   return items;

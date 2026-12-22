@@ -1,3 +1,4 @@
+import { costUsdNote } from "../cost.js";
 import { redactValue } from "../redact.js";
 import type {
   CrashRecoveryEntry,
@@ -210,6 +211,26 @@ function needsYouCards(state: ShiftState): string {
 function detailBlocks(state: ShiftState): string {
   const blocks: string[] = [];
   const slopFindings = countSlopFindings(state);
+
+  if (state.settlement !== undefined) {
+    const settlement = state.settlement;
+    const finished = settlement.finished
+      .map((item) => `<li><code>${escapeHtml(item.issueId)}</code> (${escapeHtml(item.status)})</li>`)
+      .join("");
+    const notStarted = settlement.notStarted
+      .map(
+        (item) =>
+          `<li><code>${escapeHtml(item.issueId)}</code> (${escapeHtml(item.reason ?? "not_started")})</li>`,
+      )
+      .join("");
+    blocks.push(
+      `<details><summary>Shift Settlement (${escapeHtml(settlement.stopReason)})</summary>` +
+        `<p>Currency: <code>${escapeHtml(settlement.currency)}</code> · Resumable: ${settlement.resumable ? "yes" : "no"} · Elapsed: ${settlement.elapsedHours.toFixed(4)}h</p>` +
+        `<p>Finished:</p><ul>${finished || "<li>none</li>"}</ul>` +
+        `<p>Not started:</p><ul>${notStarted || "<li>none</li>"}</ul>` +
+        `</details>`,
+    );
+  }
 
   if (state.quarantined.length > 0) {
     blocks.push(
@@ -435,6 +456,7 @@ export function renderHtmlReport(inputState: ShiftState): string {
   </header>
   <section class="needs-you">
     <h2>Needs You</h2>
+    <p>Ready for your review/merge, or decisions only you can make.</p>
     ${needsYouCards(state)}
   </section>
   <section>
@@ -449,7 +471,7 @@ export function renderHtmlReport(inputState: ShiftState): string {
       <div class="metric"><strong>${slopCaught}</strong><span>Slop caught</span></div>
       <div class="metric"><strong>${memoryHits}</strong><span>Memory hits</span></div>
       <div class="metric"><strong>${tokens}</strong><span>Tokens</span></div>
-      <div class="metric"><strong>$${costPerVerifiedFix.toFixed(4)}</strong><span>Cost / verified fix</span></div>
+      <div class="metric"><strong>$${costPerVerifiedFix.toFixed(4)}</strong><span>Cost / verified fix ${escapeHtml(costUsdNote(costPerVerifiedFix))}</span></div>
       <div class="metric"><strong>${elapsedMs}ms</strong><span>Elapsed</span></div>
       <div class="metric"><strong>${cycles}</strong><span>Cycles run</span></div>
       <div class="metric"><strong>${escapeHtml(sonarVerdict)}</strong><span>SonarQube gate</span></div>

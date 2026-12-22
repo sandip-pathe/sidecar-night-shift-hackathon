@@ -368,6 +368,28 @@ export const RunLogPathsSchema = z.object({
 });
 export type RunLogPaths = z.infer<typeof RunLogPathsSchema>;
 
+export const SettlementIssueSchema = z.object({
+  issueId: z.string().min(1),
+  status: z.string().min(1),
+  reason: z.string().optional(),
+});
+export type SettlementIssue = z.infer<typeof SettlementIssueSchema>;
+
+export const SettlementSummarySchema = z.object({
+  settlementId: z.string().min(1),
+  stopReason: z.string().min(1),
+  currency: z.enum(["usd", "cycles"]),
+  finished: z.array(SettlementIssueSchema),
+  notStarted: z.array(SettlementIssueSchema),
+  resumable: z.boolean(),
+  elapsedHours: z.number().nonnegative(),
+  costUsd: z.number().nonnegative(),
+  maxHours: z.number().nonnegative().optional(),
+  maxCostUsd: z.number().nonnegative().optional(),
+  reserveUsd: z.number().nonnegative().optional(),
+});
+export type SettlementSummary = z.infer<typeof SettlementSummarySchema>;
+
 export const OvernightSummarySchema = z.object({
   startedAt: z.string().min(1),
   endedAt: z.string().min(1),
@@ -398,6 +420,7 @@ export const ShiftStateSchema = z.object({
   tirionExecutions: z.array(TirionRunResultSchema).optional(),
   logPaths: RunLogPathsSchema.optional(),
   overnight: OvernightSummarySchema.optional(),
+  settlement: SettlementSummarySchema.optional(),
 });
 export type ShiftState = z.infer<typeof ShiftStateSchema>;
 

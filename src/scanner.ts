@@ -37,15 +37,56 @@ function slugify(value: string): string {
     .replace(/^-|-$/g, "");
 }
 
-function stableIssueId(
+export function stableIssueId(
   category: IssueCategory,
   filePath: string,
   line: number,
   ruleId: string,
+  source: string = "local",
 ): string {
-  const raw = `${category}:${filePath}:${line}:${ruleId}`;
+  const raw =
+    source === "local"
+      ? `${category}:${filePath}:${line}:${ruleId}`
+      : `${category}:${filePath}:${line}:${ruleId}:${source}`;
   const hash = createHash("sha256").update(raw).digest("hex").slice(0, 10);
   return `${slugify(category)}-${slugify(filePath)}-${line}-${slugify(ruleId)}-${hash}`;
+}
+
+// Deterministic shift-scoped collision suffix: cross-source issues (Sonar vs
+// local) can land on the same file/line/rule and therefore the same base ID.
+// The first occurrence keeps its stable ID; later duplicates get a suffix that
+// is reproducible for a given shift.
+export function ensureUniqueIssueIds(
+  issues: readonly IssueItem[],
+  shiftId: string,
+): IssueItem[] {
+  const used = new Set<string>();
+  const counts = new Map<string, number>();
+
+  return issues.map((issue) => {
+    const baseId = issue.id;
+    const occurrence = counts.get(baseId) ?? 0;
+    counts.set(baseId, occurrence + 1);
+
+    if (occurrence === 0 && !used.has(baseId)) {
+      used.add(baseId);
+      return issue;
+    }
+
+    let suffixIndex = occurrence;
+    let candidate: string;
+    do {
+      const hash = createHash("sha256")
+        .update(`${shiftId}:${baseId}:${suffixIndex}`)
+        .digest("hex")
+        .slice(0, 6);
+      candidate = `${baseId}-${hash}`;
+      suffixIndex += 1;
+    } while (used.has(candidate));
+
+    used.add(candidate);
+    return { ...issue, id: candidate };
+  });
 }
 
 export function normalizeDiagnosticPath(

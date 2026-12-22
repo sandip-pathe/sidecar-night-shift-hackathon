@@ -32,11 +32,20 @@ import {
 } from "./github/pr.js";
 import {
   FileShiftMemory,
+  acquireShiftLock,
   appendEvent,
   createInitialShiftState,
   loadCheckpoint,
   saveCheckpoint,
 } from "./state.js";
+import {
+  buildSettlement,
+  evaluateBudgetStop,
+  isProviderQuotaError,
+  orderIssuesByBudget,
+  remainingBudgetFraction,
+  type BudgetStopReason,
+} from "./budget.js";
 import type { ShiftMemory } from "./state.js";
 import { buildCompactContext } from "./context.js";
 import { filterIssuesForRun } from "./issueFilter.js";
@@ -92,6 +101,7 @@ export interface RunnerOptions {
   untilComplete?: boolean | undefined;
   maxHours?: number | undefined;
   maxCostUsd?: number | undefined;
+  reserveUsd?: number | undefined;
   fileFilters?: readonly string[] | undefined;
   ruleFilters?: readonly string[] | undefined;
   issueIdFilters?: readonly string[] | undefined;
@@ -503,6 +513,20 @@ async function processIssue(
 async function runProposerFallbackShift(
   options: RunnerOptions,
 ): Promise<RunnerResult> {
+  const shiftId = options.shiftId ?? createShiftId();
+  const runDir = getRunDir(options.runsDir ?? "runs", shiftId);
+  const lock = acquireShiftLock(runDir);
+
+  try {
+    return await runProposerFallbackShiftUnlocked({ ...options, shiftId });
+  } finally {
+    lock.release();
+  }
+}
+
+async function runProposerFallbackShiftUnlocked(
+  options: RunnerOptions,
+): Promise<RunnerResult> {
   const repoPath = resolve(options.repoPath);
   const runsDir = options.runsDir ?? "runs";
   const shiftId = options.shiftId ?? createShiftId();
@@ -551,55 +575,76 @@ async function runProposerFallbackShift(
   const pendingIssues = state.issues.filter(
     (issue) => issue.status === "pending" || issue.status === "in_progress",
   );
+  const limits = {
+    maxHours: options.maxHours,
+    maxCostUsd: options.maxCostUsd,
+    reserveUsd: options.reserveUsd,
+    workerMode: "api" as const,
+  };
   const filteredPendingIssues = filterIssuesForRun(pendingIssues, options);
+  const orderedPendingIssues = orderIssuesByBudget(
+    filteredPendingIssues,
+    remainingBudgetFraction({
+      elapsedHours: 0,
+      costUsd: state.totals.costUsd,
+      limits,
+    }),
+  );
   const issuesToProcess =
     options.untilComplete === true
-      ? filteredPendingIssues
-      : filteredPendingIssues.slice(0, maxIssues);
+      ? orderedPendingIssues
+      : orderedPendingIssues.slice(0, maxIssues);
   let processedCount = 0;
+  let stopReason: BudgetStopReason =
+    issuesToProcess.length === 0 ? "queue_empty" : "completed";
   const startedAt = Date.now();
 
   for (const issue of issuesToProcess) {
     const elapsedHours = (Date.now() - startedAt) / 3_600_000;
+    const budgetStop = evaluateBudgetStop({
+      elapsedHours,
+      costUsd: state.totals.costUsd,
+      limits,
+    });
 
-    if (
-      options.maxHours !== undefined &&
-      elapsedHours >= options.maxHours
-    ) {
+    if (budgetStop !== undefined) {
+      stopReason = budgetStop;
       appendEvent(runDir, {
         type: "shift_stopped",
         data: {
-          reason: "max_hours",
+          reason: budgetStop,
           elapsedHours,
-          limit: options.maxHours,
-        },
-      });
-      break;
-    }
-
-    if (
-      options.maxCostUsd !== undefined &&
-      state.totals.costUsd >= options.maxCostUsd
-    ) {
-      appendEvent(runDir, {
-        type: "shift_stopped",
-        data: {
-          reason: "max_cost_usd",
           costUsd: state.totals.costUsd,
-          limit: options.maxCostUsd,
+          limit: options.maxCostUsd ?? null,
         },
       });
       break;
     }
 
-    state = await processIssue(
-      options,
-      state,
-      issue,
-      memory,
-      proposer,
-      runDir,
-    );
+    try {
+      state = await processIssue(
+        options,
+        state,
+        issue,
+        memory,
+        proposer,
+        runDir,
+      );
+    } catch (error) {
+      if (isProviderQuotaError(error)) {
+        stopReason = "provider_quota";
+        state = updateIssue(state, issue.id, "pending");
+        appendEvent(runDir, {
+          type: "shift_stopped",
+          data: {
+            reason: "provider_quota",
+            message: error instanceof Error ? error.message : String(error),
+          },
+        });
+        break;
+      }
+      throw error;
+    }
     state = saveCheckpoint(runDir, state);
     processedCount += 1;
   }
@@ -607,6 +652,12 @@ async function runProposerFallbackShift(
   state = {
     ...state,
     updatedAt: new Date().toISOString(),
+    settlement: buildSettlement({
+      state,
+      stopReason,
+      limits,
+      elapsedHours: (Date.now() - startedAt) / 3_600_000,
+    }),
   };
   state = saveCheckpoint(runDir, state);
   appendEvent(runDir, {
@@ -625,6 +676,19 @@ async function runProposerFallbackShift(
 }
 
 async function resumeProposerFallbackShift(
+  options: RunnerOptions & { shiftId: string },
+): Promise<RunnerResult> {
+  const runDir = getRunDir(options.runsDir ?? "runs", options.shiftId);
+  const lock = acquireShiftLock(runDir);
+
+  try {
+    return await resumeProposerFallbackShiftUnlocked(options);
+  } finally {
+    lock.release();
+  }
+}
+
+async function resumeProposerFallbackShiftUnlocked(
   options: RunnerOptions & { shiftId: string },
 ): Promise<RunnerResult> {
   const runsDir = options.runsDir ?? "runs";
@@ -647,57 +711,78 @@ async function resumeProposerFallbackShift(
         : issue,
     )
     .filter((issue) => issue.status === "pending");
+  const limits = {
+    maxHours: options.maxHours,
+    maxCostUsd: options.maxCostUsd,
+    reserveUsd: options.reserveUsd,
+    workerMode: "api" as const,
+  };
   const filteredPendingIssues = filterIssuesForRun(pendingIssues, options);
+  const orderedPendingIssues = orderIssuesByBudget(
+    filteredPendingIssues,
+    remainingBudgetFraction({
+      elapsedHours: 0,
+      costUsd: state.totals.costUsd,
+      limits,
+    }),
+  );
   const issuesToProcess =
     options.untilComplete === true
-      ? filteredPendingIssues
-      : filteredPendingIssues.slice(0, maxIssues);
+      ? orderedPendingIssues
+      : orderedPendingIssues.slice(0, maxIssues);
   let processedCount = 0;
+  let stopReason: BudgetStopReason =
+    issuesToProcess.length === 0 ? "queue_empty" : "completed";
   const startedAt = Date.now();
 
   appendEvent(runDir, { type: "shift_resumed", data: {} });
 
   for (const issue of issuesToProcess) {
     const elapsedHours = (Date.now() - startedAt) / 3_600_000;
+    const budgetStop = evaluateBudgetStop({
+      elapsedHours,
+      costUsd: state.totals.costUsd,
+      limits,
+    });
 
-    if (
-      options.maxHours !== undefined &&
-      elapsedHours >= options.maxHours
-    ) {
+    if (budgetStop !== undefined) {
+      stopReason = budgetStop;
       appendEvent(runDir, {
         type: "shift_stopped",
         data: {
-          reason: "max_hours",
+          reason: budgetStop,
           elapsedHours,
-          limit: options.maxHours,
-        },
-      });
-      break;
-    }
-
-    if (
-      options.maxCostUsd !== undefined &&
-      state.totals.costUsd >= options.maxCostUsd
-    ) {
-      appendEvent(runDir, {
-        type: "shift_stopped",
-        data: {
-          reason: "max_cost_usd",
           costUsd: state.totals.costUsd,
-          limit: options.maxCostUsd,
+          limit: options.maxCostUsd ?? null,
         },
       });
       break;
     }
 
-    state = await processIssue(
-      options,
-      state,
-      issue,
-      memory,
-      proposer,
-      runDir,
-    );
+    try {
+      state = await processIssue(
+        options,
+        state,
+        issue,
+        memory,
+        proposer,
+        runDir,
+      );
+    } catch (error) {
+      if (isProviderQuotaError(error)) {
+        stopReason = "provider_quota";
+        state = updateIssue(state, issue.id, "pending");
+        appendEvent(runDir, {
+          type: "shift_stopped",
+          data: {
+            reason: "provider_quota",
+            message: error instanceof Error ? error.message : String(error),
+          },
+        });
+        break;
+      }
+      throw error;
+    }
     state = saveCheckpoint(runDir, state);
     processedCount += 1;
   }
@@ -705,6 +790,12 @@ async function resumeProposerFallbackShift(
   state = {
     ...state,
     updatedAt: new Date().toISOString(),
+    settlement: buildSettlement({
+      state,
+      stopReason,
+      limits,
+      elapsedHours: (Date.now() - startedAt) / 3_600_000,
+    }),
   };
   state = saveCheckpoint(runDir, state);
   appendEvent(runDir, {
@@ -733,6 +824,7 @@ function toOmegaCrewOptions(options: RunnerOptions): OmegaCrewRunOptions {
     untilComplete: options.untilComplete,
     maxHours: options.maxHours,
     maxCostUsd: options.maxCostUsd,
+    reserveUsd: options.reserveUsd,
     fileFilters: options.fileFilters,
     ruleFilters: options.ruleFilters,
     issueIdFilters: options.issueIdFilters,

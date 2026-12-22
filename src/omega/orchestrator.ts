@@ -33,10 +33,20 @@ import {
   writeDualMorningReport,
 } from "../report/index.js";
 import {
+  acquireShiftLock,
   createInitialShiftState,
   loadCheckpoint as loadLegacyShiftState,
   saveCheckpoint as saveLegacyShiftState,
 } from "../state.js";
+import {
+  buildSettlement,
+  evaluateBudgetStop,
+  isProviderQuotaError,
+  orderIssuesByBudget,
+  remainingBudgetFraction,
+  type BudgetStopReason,
+} from "../budget.js";
+import { resolveModelForTask } from "../proposer/router.js";
 import {
   notConfiguredQualityGate,
   SonarQubeCloudClient,
@@ -111,6 +121,7 @@ export interface OmegaCrewRunOptions {
   untilComplete?: boolean | undefined;
   maxHours?: number | undefined;
   maxCostUsd?: number | undefined;
+  reserveUsd?: number | undefined;
   fileFilters?: readonly string[] | undefined;
   ruleFilters?: readonly string[] | undefined;
   issueIdFilters?: readonly string[] | undefined;
@@ -234,11 +245,15 @@ function stateFromCheckpoint(
   repoPath: string,
   workerMode: WorkerMode,
   baseline: BaselineSnapshot,
+  model?: string | undefined,
 ): ShiftState {
   const state = createInitialShiftState({
     shiftId: checkpoint.shiftId,
     repoPath,
-    model: workerMode === "tirion" ? "tirion" : "api-worker",
+    model:
+      workerMode === "tirion"
+        ? "tirion"
+        : model ?? resolveModelForTask("patch_generation").modelId,
     issues: checkpoint.queue,
     baseline,
     now: checkpoint.startedAt,
@@ -261,6 +276,7 @@ function loadOrCreateState(
   checkpoint: RunCheckpoint,
   repoPath: string,
   workerMode: WorkerMode,
+  model?: string | undefined,
 ): ShiftState {
   const loaded = loadLegacyShiftState(runDir);
 
@@ -279,6 +295,7 @@ function loadOrCreateState(
       lintDiagnostics: [],
       capturedAt: checkpoint.startedAt,
     },
+    model,
   );
 }
 
@@ -518,7 +535,7 @@ function buildNeedsYou(state: ShiftState): string[] {
 
   for (const fixed of state.fixedBranches) {
     items.push(
-      `PR-ready: ${fixed.branch} (commit ${fixed.commitSha}) for ${fixed.issueId}` +
+      `Ready for your review/merge: ${fixed.branch} (commit ${fixed.commitSha}) for ${fixed.issueId}` +
         (fixed.prUrl === undefined ? "" : ` — ${fixed.prUrl}`),
     );
   }
@@ -602,6 +619,7 @@ async function finalizeRun(input: {
   sonarClient: SonarQubeCloudClient;
   options: OmegaCrewRunOptions;
   processedCount: number;
+  stopReason?: BudgetStopReason | undefined;
 }): Promise<OmegaCrewRunResult> {
   const {
     checkpointStore,
@@ -632,9 +650,22 @@ async function finalizeRun(input: {
     logPaths: logger.paths,
   };
   state = reconcileStateFromCheckpoint(state, checkpoint);
+  const settlementLimits = {
+    maxHours: options.maxHours,
+    maxCostUsd: options.maxCostUsd,
+    reserveUsd: options.reserveUsd,
+    workerMode: checkpoint.workerMode,
+  };
   state = {
     ...state,
     needsYou: buildNeedsYou(state),
+    settlement: buildSettlement({
+      state,
+      stopReason: input.stopReason ?? "completed",
+      limits: settlementLimits,
+      elapsedHours:
+        (nowMs(options) - Date.parse(checkpoint.startedAt)) / 3_600_000,
+    }),
   };
   state = saveLegacyShiftState(runDir, state);
   checkpoint = await checkpointStore.recordSonar(checkpoint, sonar);
@@ -1669,11 +1700,17 @@ async function runScoutStep(input: {
     baselineCount,
   );
   checkpoint = await checkpointStore.recordSonar(checkpoint, scoutResult.sonar);
+  const modelForState =
+    options.model ??
+    (checkpoint.workerMode === "api"
+      ? resolveModelForTask("patch_generation").modelId
+      : undefined);
   let state = stateFromCheckpoint(
     checkpoint,
     repoPath,
     checkpoint.workerMode,
     scoutResult.baseline,
+    modelForState,
   );
   state = saveLegacyShiftState(runDir, state);
   const nextStep: StepName =
@@ -1708,6 +1745,7 @@ async function executeIssueLoop(input: {
   checkpoint: RunCheckpoint;
   state: ShiftState;
   processedCount: number;
+  stopReason: BudgetStopReason;
 }> {
   const {
     repoPath,
@@ -1724,9 +1762,26 @@ async function executeIssueLoop(input: {
   let processedCount = 0;
   const issuesToProcess = selectIssuesToProcess(checkpoint, options);
   const startedAtMs = Date.parse(checkpoint.startedAt);
+  const limits = {
+    maxHours: options.maxHours,
+    maxCostUsd: options.maxCostUsd,
+    reserveUsd: options.reserveUsd,
+    workerMode,
+  };
+  let stopReason: BudgetStopReason =
+    issuesToProcess.length === 0 ? "queue_empty" : "completed";
+  const orderedIssues = orderIssuesByBudget(
+    issuesToProcess,
+    remainingBudgetFraction({
+      elapsedHours: (nowMs(options) - startedAtMs) / 3_600_000,
+      costUsd: state.totals.costUsd,
+      limits,
+    }),
+  );
 
-  for (const issue of issuesToProcess) {
+  for (const issue of orderedIssues) {
     if (options.signal?.aborted === true) {
+      stopReason = "signal_aborted";
       const stopped = await checkpointStore.markStopped(
         checkpoint,
         "signal_aborted",
@@ -1738,20 +1793,29 @@ async function executeIssueLoop(input: {
     }
 
     const elapsedHours = (nowMs(options) - startedAtMs) / 3_600_000;
-    if (options.maxHours !== undefined && elapsedHours >= options.maxHours) {
-      logger.info(
-        `STOPPED max_hours elapsedHours=${elapsedHours.toFixed(4)} limit=${options.maxHours}`,
-      );
-      break;
-    }
+    const budgetStop = evaluateBudgetStop({
+      elapsedHours,
+      costUsd: state.totals.costUsd,
+      limits,
+    });
 
-    if (
-      options.maxCostUsd !== undefined &&
-      state.totals.costUsd >= options.maxCostUsd
-    ) {
-      logger.info(
-        `STOPPED max_cost_usd costUsd=${state.totals.costUsd} limit=${options.maxCostUsd}`,
+    if (budgetStop !== undefined) {
+      stopReason = budgetStop;
+      const stopped = await checkpointStore.markStopped(
+        checkpoint,
+        budgetStop,
+        nowIso(options),
       );
+      checkpoint = stopped.checkpoint;
+      logger.info(
+        `STOPPED ${budgetStop} elapsedHours=${elapsedHours.toFixed(4)} costUsd=${state.totals.costUsd.toFixed(4)}`,
+      );
+      logger.event("shift_stopped", {
+        reason: budgetStop,
+        elapsedHours,
+        costUsd: state.totals.costUsd,
+        limit: options.maxCostUsd ?? null,
+      });
       break;
     }
 
@@ -1767,19 +1831,41 @@ async function executeIssueLoop(input: {
       currentIssueId: issue.id,
       updatedAt: nowIso(options),
     });
-    const processed = await processIssueWithCrew({
-      repoPath,
-      issue,
-      checkpoint,
-      checkpointStore,
-      options,
-      logger,
-      workerMode,
-      state,
-      sonarClient,
-      scoutResult,
-      runDir,
-    });
+    let processed: { checkpoint: RunCheckpoint; state: ShiftState };
+    try {
+      processed = await processIssueWithCrew({
+        repoPath,
+        issue,
+        checkpoint,
+        checkpointStore,
+        options,
+        logger,
+        workerMode,
+        state,
+        sonarClient,
+        scoutResult,
+        runDir,
+      });
+    } catch (error) {
+      if (isProviderQuotaError(error)) {
+        stopReason = "provider_quota";
+        const stopped = await checkpointStore.markStopped(
+          checkpoint,
+          "provider_quota",
+          nowIso(options),
+        );
+        checkpoint = stopped.checkpoint;
+        logger.warn(
+          `STOPPED provider_quota: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        logger.event("shift_stopped", {
+          reason: "provider_quota",
+          message: error instanceof Error ? error.message : String(error),
+        });
+        break;
+      }
+      throw error;
+    }
     checkpoint = processed.checkpoint;
     state = processed.state;
     if (getIssueProgress(checkpoint, issue.id)?.status === "reported") {
@@ -1787,7 +1873,7 @@ async function executeIssueLoop(input: {
     }
   }
 
-  return { checkpoint, state, processedCount };
+  return { checkpoint, state, processedCount, stopReason };
 }
 
 function findCheckpointForResume(
@@ -1826,6 +1912,30 @@ export async function resumeOmegaCrewShift(
     );
   }
 
+  const runDir = join(options.runsDir ?? "runs", initialCheckpoint.shiftId);
+  const lock = acquireShiftLock(runDir);
+
+  try {
+    return await resumeOmegaCrewShiftUnlocked(options);
+  } finally {
+    lock.release();
+  }
+}
+
+async function resumeOmegaCrewShiftUnlocked(
+  options: OmegaCrewRunOptions,
+): Promise<OmegaCrewRunResult> {
+  const initialCheckpoint = findCheckpointForResume(
+    resolve(options.repoPath),
+    options,
+  );
+
+  if (initialCheckpoint === null) {
+    throw new Error(
+      "No incomplete Sidecar checkpoint found under .sidecar/state",
+    );
+  }
+
   const repoPath = resolve(initialCheckpoint.repoPath);
   const runsDir = options.runsDir ?? "runs";
   const runDir = join(runsDir, initialCheckpoint.shiftId);
@@ -1847,6 +1957,7 @@ export async function resumeOmegaCrewShift(
     checkpoint,
     repoPath,
     checkpoint.workerMode,
+    options.model,
   );
   state = reconcileStateFromCheckpoint(state, checkpoint);
   const workerMode = options.worker ?? checkpoint.workerMode;
@@ -1935,10 +2046,36 @@ export async function resumeOmegaCrewShift(
     sonarClient,
     options,
     processedCount: loop.processedCount,
+    stopReason: loop.stopReason,
   });
 }
 
 export async function runOmegaCrewShift(
+  options: OmegaCrewRunOptions,
+): Promise<OmegaCrewRunResult> {
+  const repoPath = resolve(options.repoPath);
+
+  if (options.resume === true) {
+    const incomplete = findCheckpointForResume(repoPath, options);
+    if (incomplete !== null) {
+      return resumeOmegaCrewShift({ ...options, repoPath });
+    }
+  }
+
+  const requestedRunId = options.runId ?? options.shiftId ?? createRunId();
+  const runId = sanitizeRunId(requestedRunId);
+  const shiftId = options.shiftId ?? runId;
+  const runDir = join(options.runsDir ?? "runs", shiftId);
+  const lock = acquireShiftLock(runDir);
+
+  try {
+    return await runOmegaCrewShiftUnlocked(options);
+  } finally {
+    lock.release();
+  }
+}
+
+async function runOmegaCrewShiftUnlocked(
   options: OmegaCrewRunOptions,
 ): Promise<OmegaCrewRunResult> {
   const repoPath = resolve(options.repoPath);
@@ -2029,5 +2166,6 @@ export async function runOmegaCrewShift(
     sonarClient,
     options,
     processedCount: loop.processedCount,
+    stopReason: loop.stopReason,
   });
 }

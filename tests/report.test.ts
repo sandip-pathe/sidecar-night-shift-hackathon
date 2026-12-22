@@ -313,7 +313,7 @@ describe("morning report upgrade", () => {
         item.includes("https://github.com/acme/repo/pull/12"),
       ),
     ).toBe(true);
-    expect(markdown).toContain("PR-ready: sidecar/issue-fixed");
+    expect(markdown).toContain("Ready for your review/merge: sidecar/issue-fixed");
     expect(markdown).toContain("https://github.com/acme/repo/pull/12");
     expect(html).toContain(
       '<a href="https://github.com/acme/repo/pull/12">https://github.com/acme/repo/pull/12</a>',
@@ -343,7 +343,7 @@ describe("morning report upgrade", () => {
 
     expect(markdown).toContain("C1 · C2");
     expect(markdown).toContain("## Needs You");
-    expect(markdown).toContain("PR-ready: sidecar/issue-fixed");
+    expect(markdown).toContain("Ready for your review/merge: sidecar/issue-fixed");
     expect(html).not.toContain("<details");
     expect(html).not.toContain('class="crash"');
   });

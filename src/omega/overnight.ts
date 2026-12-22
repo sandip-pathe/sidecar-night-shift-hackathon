@@ -43,6 +43,7 @@ export interface OvernightResult {
   latestReport: OvernightReportPaths;
   logPaths: RunLogPaths;
   cycleResults: OmegaCrewRunResult[];
+  stopReason: string;
 }
 
 function defaultSleep(milliseconds: number): Promise<void> {
@@ -230,6 +231,7 @@ function toCycleOptions(
     untilComplete: options.untilComplete,
     maxHours: options.maxHours,
     maxCostUsd: options.maxCostUsd,
+    reserveUsd: options.reserveUsd,
     fileFilters: options.fileFilters,
     ruleFilters: options.ruleFilters,
     issueIdFilters: options.issueIdFilters,
@@ -291,6 +293,7 @@ export async function runOvernightShift(
   const intervalMs = options.intervalMin * 60_000;
   const cycleResults: OmegaCrewRunResult[] = [];
   let cyclesRun = 0;
+  let stopReason = "hours_elapsed";
 
   logger.event("overnight_started", {
     repoPath: options.repoPath,
@@ -337,12 +340,38 @@ export async function runOvernightShift(
         cycleResult?.state.sonar?.status ?? "NOT_CONFIGURED",
     });
 
+    const pendingCount = (cycleResult?.state.issues ?? []).filter(
+      (issue) => issue.status === "pending" || issue.status === "in_progress",
+    ).length;
+    const idleQueue =
+      cycleResult !== undefined &&
+      cycleResult.processedCount === 0 &&
+      pendingCount === 0 &&
+      cycleResult.state.fixedBranches.length === 0 &&
+      cycleResult.state.quarantined.length === 0;
+
+    if (idleQueue) {
+      stopReason = "queue_empty";
+      logger.event("idle_heartbeat", {
+        cycle: cyclesRun,
+        elapsedMs,
+        reason: "queue_empty",
+        cleanShutdown: true,
+      });
+      break;
+    }
+
     const remainingMs = durationMs - elapsedMs;
     if (
       remainingMs <= 0 ||
       isAborted(options.signal) ||
       (options.maxCycles !== undefined && cyclesRun >= options.maxCycles)
     ) {
+      stopReason = isAborted(options.signal)
+        ? "signal_aborted"
+        : remainingMs <= 0
+          ? "hours_elapsed"
+          : "max_cycles";
       break;
     }
 
@@ -384,6 +413,8 @@ export async function runOvernightShift(
     reportHtml: report.htmlPath,
   });
 
+  logger.event("overnight_stopped", { reason: stopReason, cyclesRun });
+
   return {
     cyclesRun,
     state: aggregate,
@@ -391,5 +422,6 @@ export async function runOvernightShift(
     latestReport,
     logPaths: logger.paths,
     cycleResults,
+    stopReason,
   };
 }

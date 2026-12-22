@@ -1,3 +1,4 @@
+import { costUsdNote } from "../cost.js";
 import { redactValue } from "../redact.js";
 import type {
   CrashRecoveryEntry,
@@ -172,6 +173,53 @@ function needsYouSection(state: ShiftState): string {
   return items.map((item) => `- ${item}`).join("\n");
 }
 
+function settlementSection(state: ShiftState): string {
+  const settlement = state.settlement;
+  if (settlement === undefined) {
+    return "";
+  }
+  const finished =
+    settlement.finished.length === 0
+      ? "_none_"
+      : settlement.finished
+          .map((item) => `\`${item.issueId}\` (${item.status})`)
+          .join(", ");
+  const notStarted =
+    settlement.notStarted.length === 0
+      ? "_none_"
+      : settlement.notStarted
+          .map(
+            (item) =>
+              `\`${item.issueId}\` (${item.reason ?? "not_started"})`,
+          )
+          .join(", ");
+  const limits = [
+    settlement.maxHours === undefined
+      ? undefined
+      : `maxHours=${settlement.maxHours}`,
+    settlement.maxCostUsd === undefined
+      ? undefined
+      : `maxCostUsd=${settlement.maxCostUsd}`,
+    settlement.reserveUsd === undefined
+      ? undefined
+      : `reserveUsd=${settlement.reserveUsd}`,
+  ]
+    .filter((value): value is string => value !== undefined)
+    .join(", ");
+
+  return [
+    `## Shift Settlement`,
+    "",
+    `- **Stop reason:** \`${settlement.stopReason}\``,
+    `- **Currency:** \`${settlement.currency}\``,
+    `- **Finished:** ${finished}`,
+    `- **Not started:** ${notStarted}`,
+    `- **Resumable:** ${settlement.resumable ? "yes" : "no"}`,
+    `- **Elapsed:** ${settlement.elapsedHours.toFixed(4)}h`,
+    ...(limits.length === 0 ? [] : [`- **Limits:** ${limits}`]),
+  ].join("\n");
+}
+
 function detailSections(state: ShiftState): string[] {
   const sections: string[] = [];
   const slopFindings = countSlopFindings(state);
@@ -234,6 +282,8 @@ export function renderMarkdownReport(inputState: ShiftState): string {
     "",
     "## Needs You",
     "",
+    "_Ready for your review/merge, or decisions only you can make._",
+    "",
     needsYouSection(state),
     "",
     "## Proven Fixes",
@@ -247,11 +297,14 @@ export function renderMarkdownReport(inputState: ShiftState): string {
     `- Slop caught: **${slopCaught}**`,
     `- Memory hits: **${memoryHits}**`,
     `- Tokens: **${tokens}**`,
-    `- Cost per verified fix: **$${costPerVerifiedFix.toFixed(4)}**`,
+    `- Cost per verified fix: **$${costPerVerifiedFix.toFixed(4)}** ${costUsdNote(costPerVerifiedFix)}`,
     `- Elapsed: **${elapsedMs}ms**`,
     `- Cycles run: **${cycles}** — heartbeat \`${heartbeat}\``,
     `- SonarQube Quality Gate: ${sonarSummary(state)}`,
     "",
+    ...(state.settlement === undefined
+      ? []
+      : [settlementSection(state), ""]),
     ...detailSections(state),
   ].join("\n");
 }

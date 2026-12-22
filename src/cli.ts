@@ -12,6 +12,7 @@ import { writeDualMorningReport } from "./report/index.js";
 import type { OracleResult } from "./types.js";
 import type { WorkerMode } from "./types.js";
 import { runOvernightShift } from "./omega/overnight.js";
+import { validateStartupModelConfig } from "./proposer/router.js";
 import { runCiFixer } from "./ciFixer.js";
 import { runPrReview } from "./prReview.js";
 import { GhCommentClient } from "./github/comment.js";
@@ -124,6 +125,7 @@ program
   .option("--until-complete", "process every pending issue until the queue is empty")
   .option("--max-hours <n>", "stop before starting another issue after this many hours")
   .option("--max-cost-usd <n>", "stop before starting another issue after spending this many USD")
+  .option("--reserve-usd <n>", "keep this USD amount (or fraction of --max-cost-usd when <= 1) unspent")
   .option("--file <path>", "only process issues in this repo-relative path (repeatable)", collectOption, [])
   .option("--rule <ruleId>", "only process issues with this rule id (repeatable)", collectOption, [])
   .option("--issue-id <id>", "only process these issue ids (repeatable)", collectOption, [])
@@ -149,6 +151,10 @@ program
       options.maxCostUsd === undefined
         ? undefined
         : Number.parseFloat(options.maxCostUsd);
+    const reserveUsd =
+      options.reserveUsd === undefined
+        ? undefined
+        : Number.parseFloat(options.reserveUsd);
 
     if (maxHours !== undefined && (!Number.isFinite(maxHours) || maxHours <= 0)) {
       throw new Error("--max-hours must be a positive number");
@@ -160,6 +166,15 @@ program
     ) {
       throw new Error("--max-cost-usd must be a non-negative number");
     }
+
+    if (
+      reserveUsd !== undefined &&
+      (!Number.isFinite(reserveUsd) || reserveUsd < 0)
+    ) {
+      throw new Error("--reserve-usd must be a non-negative number");
+    }
+
+    validateStartupModelConfig({ fallbackModel: options.model });
 
     const worker = parseWorkerMode(options.worker);
     assertApiWorkerAllowed(worker);
@@ -181,6 +196,7 @@ program
       untilComplete: options.untilComplete === true,
       maxHours,
       maxCostUsd,
+      reserveUsd,
       fileFilters: options.file,
       ruleFilters: options.rule,
       issueIdFilters: options.issueId,
@@ -238,6 +254,7 @@ program
   .option("--until-complete", "resume until every pending issue is complete")
   .option("--max-hours <n>", "stop before starting another issue after this many hours")
   .option("--max-cost-usd <n>", "stop before starting another issue after spending this many USD")
+  .option("--reserve-usd <n>", "keep this USD amount (or fraction of --max-cost-usd when <= 1) unspent")
   .option("--file <path>", "only process issues in this repo-relative path (repeatable)", collectOption, [])
   .option("--rule <ruleId>", "only process issues with this rule id (repeatable)", collectOption, [])
   .option("--issue-id <id>", "only process these issue ids (repeatable)", collectOption, [])
@@ -263,6 +280,10 @@ program
       options.maxCostUsd === undefined
         ? undefined
         : Number.parseFloat(options.maxCostUsd);
+    const reserveUsd =
+      options.reserveUsd === undefined
+        ? undefined
+        : Number.parseFloat(options.reserveUsd);
 
     if (maxHours !== undefined && (!Number.isFinite(maxHours) || maxHours <= 0)) {
       throw new Error("--max-hours must be a positive number");
@@ -274,6 +295,15 @@ program
     ) {
       throw new Error("--max-cost-usd must be a non-negative number");
     }
+
+    if (
+      reserveUsd !== undefined &&
+      (!Number.isFinite(reserveUsd) || reserveUsd < 0)
+    ) {
+      throw new Error("--reserve-usd must be a non-negative number");
+    }
+
+    validateStartupModelConfig({ fallbackModel: options.model });
 
     const worker = parseWorkerMode(options.worker);
     assertApiWorkerAllowed(worker);
@@ -294,6 +324,7 @@ program
       untilComplete: options.untilComplete === true,
       maxHours,
       maxCostUsd,
+      reserveUsd,
       fileFilters: options.file,
       ruleFilters: options.rule,
       issueIdFilters: options.issueId,
@@ -336,6 +367,8 @@ program
   .requiredOption("--hours <n>", "shift duration in hours")
   .option("--interval-min <m>", "poll interval in minutes", "15")
   .option("--max-cycles <n>", "maximum number of cycles (useful for smoke tests)")
+  .option("--max-cost-usd <n>", "per-cycle USD budget cap")
+  .option("--reserve-usd <n>", "keep this USD amount (or fraction when <= 1) unspent")
   .option("--max-issues <count>", "maximum issues per cycle", "5")
   .option("--until-complete", "process every pending issue in each cycle")
   .option("--worker <mode>", "coding worker mode: tirion or api (api is CI/test only)", "tirion")
@@ -374,8 +407,32 @@ program
       throw new Error("--max-issues must be a positive integer");
     }
 
+    const maxCostUsd =
+      options.maxCostUsd === undefined
+        ? undefined
+        : Number.parseFloat(options.maxCostUsd);
+    const reserveUsd =
+      options.reserveUsd === undefined
+        ? undefined
+        : Number.parseFloat(options.reserveUsd);
+
+    if (
+      maxCostUsd !== undefined &&
+      (!Number.isFinite(maxCostUsd) || maxCostUsd < 0)
+    ) {
+      throw new Error("--max-cost-usd must be a non-negative number");
+    }
+
+    if (
+      reserveUsd !== undefined &&
+      (!Number.isFinite(reserveUsd) || reserveUsd < 0)
+    ) {
+      throw new Error("--reserve-usd must be a non-negative number");
+    }
+
     const worker = parseWorkerMode(options.worker);
     assertApiWorkerAllowed(worker);
+    validateStartupModelConfig({ fallbackModel: options.model });
     const result = await runOvernightShift({
       repoPath: resolve(options.repo),
       runsDir: options.runsDir,
@@ -383,6 +440,8 @@ program
       intervalMin,
       maxCycles,
       maxIssues,
+      maxCostUsd,
+      reserveUsd,
       untilComplete: options.untilComplete === true,
       worker,
       model: options.model,
