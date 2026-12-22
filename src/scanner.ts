@@ -63,11 +63,16 @@ export function parseTypeScriptDiagnostics(
   output: string,
 ): DiagnosticFinding[] {
   const pattern =
-    /^([^\r\n(]+)\((\d+),(\d+)\):[ \t]*(error|warning)[ \t]+(TS\d+):[ \t]*(\S.*)$/gm;
+    /^([^\r\n(]+)\((\d+),(\d+)\):[ \t]*(error|warning)[ \t]+(TS\d+):[ \t]*(\S[^\r\n]*)$/;
   const findings: DiagnosticFinding[] = [];
-  let match: RegExpExecArray | null;
 
-  while ((match = pattern.exec(output)) !== null) {
+  for (const lineText of output.split(/\r?\n/)) {
+    const match = pattern.exec(lineText);
+
+    if (match === null) {
+      continue;
+    }
+
     const filePath = match[1]?.trim();
     const line = Number.parseInt(match[2] ?? "1", 10);
     const column = Number.parseInt(match[3] ?? "1", 10);
