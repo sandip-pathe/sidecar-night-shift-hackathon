@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -68,15 +69,28 @@ function resolveRepoPath(rawPath: string, optionName: string): string {
   return absolutePath;
 }
 
-function loadPlan(planPath: string): Phase[] {
-  const absolutePath = resolveRepoPath(planPath, "--plan");
+function safeRepoPath(rawPath: string, optionName: string): string {
+  const resolved = realpathSync(rawPath);
+  const baseDir = realpathSync(process.cwd());
 
-  if (!existsSync(absolutePath)) {
+  if (resolved !== baseDir && !resolved.startsWith(baseDir + sep)) {
+    throw new Error(
+      `${optionName} must stay inside the repository: ${rawPath}`,
+    );
+  }
+
+  return resolved;
+}
+
+function loadPlan(planPath: string): Phase[] {
+  if (!existsSync(planPath)) {
     throw new Error(`Phase plan not found: ${planPath}`);
   }
 
+  const planFile = safeRepoPath(planPath, "--plan");
+
   const parsed = PhasePlanSchema.parse(
-    JSON.parse(readFileSync(absolutePath, "utf8")) as unknown,
+    JSON.parse(readFileSync(planFile, "utf8")) as unknown,
   );
   return parsed.phases;
 }
@@ -90,14 +104,14 @@ function createState(): PhaseState {
 }
 
 function loadState(statePath: string): PhaseState {
-  const absolutePath = resolveRepoPath(statePath, "--state-file");
-
-  if (!existsSync(absolutePath)) {
+  if (!existsSync(statePath)) {
     return createState();
   }
 
+  const stateFile = safeRepoPath(statePath, "--state-file");
+
   return PhaseStateSchema.parse(
-    JSON.parse(readFileSync(absolutePath, "utf8")) as unknown,
+    JSON.parse(readFileSync(stateFile, "utf8")) as unknown,
   );
 }
 
@@ -108,18 +122,12 @@ function saveState(statePath: string, state: PhaseState): void {
 
   mkdirSync(directory, { recursive: true });
 
-  writeFileSync(
-    temporaryPath,
-    `${JSON.stringify(state, null, 2)}\n`,
-    "utf8",
-  );
+  writeFileSync(temporaryPath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
   renameSync(temporaryPath, absolutePath);
 }
 
 function printPhase(phase: Phase): void {
-  console.log(
-    `${chalk.bold(`Phase ${phase.id}`)} ${chalk.cyan(phase.name)}`,
-  );
+  console.log(`${chalk.bold(`Phase ${phase.id}`)} ${chalk.cyan(phase.name)}`);
   console.log(chalk.dim(phase.description));
   console.log(chalk.dim(`Command: ${phase.run.join(" ")}`));
   console.log();
@@ -137,10 +145,7 @@ async function runPhase(phase: Phase): Promise<void> {
   });
 }
 
-function parsePositiveInteger(
-  value: string,
-  optionName: string,
-): number {
+function parsePositiveInteger(value: string, optionName: string): number {
   const parsed = Number.parseInt(value, 10);
 
   if (!Number.isFinite(parsed) || parsed <= 0) {
@@ -150,10 +155,7 @@ function parsePositiveInteger(
   return parsed;
 }
 
-function parseNonnegativeInteger(
-  value: string,
-  optionName: string,
-): number {
+function parseNonnegativeInteger(value: string, optionName: string): number {
   const parsed = Number.parseInt(value, 10);
 
   if (!Number.isFinite(parsed) || parsed < 0) {
@@ -170,8 +172,16 @@ async function main(): Promise<void> {
     .name("sidecar-phases")
     .description("Run Sidecar upgrade phases in automatic batches")
     .option("--plan <path>", "phase plan JSON file", DEFAULT_PLAN_PATH)
-    .option("--state-file <path>", "phase state checkpoint file", DEFAULT_STATE_PATH)
-    .option("--batch-size <count>", "number of phases to run per batch", String(DEFAULT_BATCH_SIZE))
+    .option(
+      "--state-file <path>",
+      "phase state checkpoint file",
+      DEFAULT_STATE_PATH,
+    )
+    .option(
+      "--batch-size <count>",
+      "number of phases to run per batch",
+      String(DEFAULT_BATCH_SIZE),
+    )
     .option("--from <id>", "start phase ID (inclusive)")
     .option("--to <id>", "end phase ID (inclusive)")
     .option("--only <id>", "run exactly one phase, even if already completed")
@@ -194,10 +204,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  const batchSize = parsePositiveInteger(
-    options.batchSize,
-    "--batch-size",
-  );
+  const batchSize = parsePositiveInteger(options.batchSize, "--batch-size");
   const from =
     options.from === undefined
       ? undefined
@@ -217,8 +224,8 @@ async function main(): Promise<void> {
     }
   }
 
-  if (options.reset === true) {
-    rmSync(resolveRepoPath(options.stateFile, "--state-file"), { force: true });
+  if (options.reset === true && existsSync(options.stateFile)) {
+    rmSync(safeRepoPath(options.stateFile, "--state-file"), { force: true });
   }
 
   let state = loadState(options.stateFile);
@@ -248,7 +255,9 @@ async function main(): Promise<void> {
       : selectedPhases;
 
   if (pendingPhases.length === 0) {
-    console.log(chalk.green("All selected Sidecar phases are already complete."));
+    console.log(
+      chalk.green("All selected Sidecar phases are already complete."),
+    );
     return;
   }
 
@@ -280,9 +289,9 @@ async function main(): Promise<void> {
         await runPhase(phase);
         state = {
           ...state,
-          completed: Array.from(
-            new Set([...state.completed, phase.id]),
-          ).sort((left, right) => left - right),
+          completed: Array.from(new Set([...state.completed, phase.id])).sort(
+            (left, right) => left - right,
+          ),
           failed: state.failed.filter((id) => id !== phase.id),
           updatedAt: new Date().toISOString(),
         };
@@ -300,9 +309,7 @@ async function main(): Promise<void> {
         };
         saveState(options.stateFile, state);
         console.error(chalk.red(`Phase ${phase.id} failed`));
-        console.error(
-          error instanceof Error ? error.message : String(error),
-        );
+        console.error(error instanceof Error ? error.message : String(error));
         console.error();
 
         if (options.continueOnError !== true) {

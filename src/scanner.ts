@@ -1,15 +1,8 @@
 import { createHash } from "node:crypto";
 import { isAbsolute, relative } from "node:path";
-import {
-  collectSlopFindings,
-} from "./oracles/slopDetector.js";
-import {
-  runLintOracle,
-  runTypecheckOracle,
-} from "./oracles/index.js";
-import {
-  snapshotFailingTests,
-} from "./oracles/tests.js";
+import { collectSlopFindings } from "./oracles/slopDetector.js";
+import { runLintOracle, runTypecheckOracle } from "./oracles/index.js";
+import { snapshotFailingTests } from "./oracles/tests.js";
 import type {
   BaselineSnapshot,
   DiagnosticFinding,
@@ -70,7 +63,7 @@ export function parseTypeScriptDiagnostics(
   output: string,
 ): DiagnosticFinding[] {
   const pattern =
-    /^([^(]+)\((\d+),(\d+)\):\s*(error|warning)\s+(TS\d+):\s*(\S.*)$/gm;
+    /^([^\r\n(]+)\((\d+),(\d+)\):[ \t]*(error|warning)[ \t]+(TS\d+):[ \t]*(\S.*)$/gm;
   const findings: DiagnosticFinding[] = [];
   let match: RegExpExecArray | null;
 
@@ -96,9 +89,7 @@ export function parseTypeScriptDiagnostics(
   return findings;
 }
 
-export function parseEslintDiagnostics(
-  output: string,
-): DiagnosticFinding[] {
+export function parseEslintDiagnostics(output: string): DiagnosticFinding[] {
   const findings: DiagnosticFinding[] = [];
   let currentFile: string | undefined;
 
@@ -155,8 +146,7 @@ export function parseEslintDiagnostics(
     const rest = stylish[4]?.trim() ?? "";
     const parts = rest.split(/\s{2,}/);
     const ruleId = parts.length > 1 ? parts[parts.length - 1] : "eslint";
-    const message =
-      parts.length > 1 ? parts.slice(0, -1).join("  ") : rest;
+    const message = parts.length > 1 ? parts.slice(0, -1).join("  ") : rest;
 
     if (message.length > 0) {
       findings.push({
@@ -227,12 +217,7 @@ function groupSlopFindingsByFileAndRule(
   }
 
   return Array.from(groups.values()).map((group) => ({
-    id: stableIssueId(
-      "slop",
-      group.filePath,
-      group.firstLine,
-      group.ruleId,
-    ),
+    id: stableIssueId("slop", group.filePath, group.firstLine, group.ruleId),
     filePath: group.filePath,
     line: group.firstLine,
     category: "slop" as const,
@@ -299,9 +284,7 @@ interface ScanData {
   slopFindings: SlopFinding[];
 }
 
-async function collectScanData(
-  options: ScannerOptions,
-): Promise<ScanData> {
+async function collectScanData(options: ScannerOptions): Promise<ScanData> {
   const [typecheckResult, lintResult, testBaseline, slopFindings] =
     await Promise.all([
       runTypecheckOracle(options.repoPath, {
@@ -355,21 +338,19 @@ function buildIssues(repoPath: string, data: ScanData): IssueItem[] {
 function buildBaseline(repoPath: string, data: ScanData): BaselineSnapshot {
   return {
     failingTests: data.failingTests,
-    slopFingerprints: data.slopFindings.map(
-      (finding) => finding.fingerprint,
-    ),
+    slopFingerprints: data.slopFindings.map((finding) => finding.fingerprint),
     typecheckDiagnostics: parseTypeScriptDiagnostics(
       data.typecheckResult.details ?? "",
     ).map((finding) => ({
       ...finding,
       filePath: normalizeDiagnosticPath(repoPath, finding.filePath),
     })),
-    lintDiagnostics: parseEslintDiagnostics(
-      data.lintResult.details ?? "",
-    ).map((finding) => ({
-      ...finding,
-      filePath: normalizeDiagnosticPath(repoPath, finding.filePath),
-    })),
+    lintDiagnostics: parseEslintDiagnostics(data.lintResult.details ?? "").map(
+      (finding) => ({
+        ...finding,
+        filePath: normalizeDiagnosticPath(repoPath, finding.filePath),
+      }),
+    ),
     capturedAt: new Date().toISOString(),
   };
 }

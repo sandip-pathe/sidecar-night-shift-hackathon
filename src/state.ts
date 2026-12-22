@@ -107,6 +107,35 @@ export function createInitialShiftState(
   });
 }
 
+const TRANSIENT_RENAME_CODES = new Set(["EPERM", "EACCES", "EBUSY"]);
+
+function sleepSync(milliseconds: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+}
+
+function renameWithRetry(fromPath: string, toPath: string): void {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      renameSync(fromPath, toPath);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+
+      if (
+        code === undefined ||
+        !TRANSIENT_RENAME_CODES.has(code) ||
+        attempt >= 20
+      ) {
+        throw error;
+      }
+
+      // Windows briefly denies renaming over a file another process is
+      // reading (test pollers, antivirus, indexers); retry short-circuits it.
+      sleepSync(25);
+    }
+  }
+}
+
 export function writeJsonAtomic(filePath: string, value: unknown): void {
   const directory = dirname(filePath);
   mkdirSync(directory, { recursive: true });
@@ -116,7 +145,7 @@ export function writeJsonAtomic(filePath: string, value: unknown): void {
 
   try {
     writeFileSync(temporaryPath, serialized, "utf8");
-    renameSync(temporaryPath, filePath);
+    renameWithRetry(temporaryPath, filePath);
   } catch (error) {
     if (existsSync(temporaryPath)) {
       rmSync(temporaryPath, { force: true });
