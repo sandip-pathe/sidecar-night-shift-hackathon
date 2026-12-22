@@ -67,6 +67,24 @@ describe("SonarQube Cloud client", () => {
     expect(failed.status).toBe("ERROR");
   });
 
+  it("treats a NONE Quality Gate (not analyzed/not gated) as not failing", () => {
+    const gate = parseQualityGateResponse(
+      {
+        projectStatus: {
+          status: "NONE",
+          conditions: [],
+        },
+      },
+      "sidecar-project",
+      "2026-12-22T00:00:00.000Z",
+    );
+
+    expect(gate.configured).toBe(true);
+    expect(gate.status).toBe("NONE");
+    expect(gate.passed).toBe(true);
+    expect(gate.conditions).toEqual([]);
+  });
+
   it("maps Sonar issues into Sidecar issues with stable paths and categories", () => {
     const security = sonarIssueToIssueItem(
       {

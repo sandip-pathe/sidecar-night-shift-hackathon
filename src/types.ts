@@ -255,6 +255,7 @@ export type TirionRunResult = z.infer<typeof TirionRunResultSchema>;
 export const SonarGateStatusSchema = z.enum([
   "OK",
   "ERROR",
+  "NONE",
   "NOT_CONFIGURED",
   "UNAVAILABLE",
 ]);

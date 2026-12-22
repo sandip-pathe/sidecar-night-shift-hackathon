@@ -5,6 +5,7 @@ import type {
   IssueCategory,
   IssueItem,
   SonarCondition,
+  SonarGateStatus,
   SonarQualityGate,
 } from "./types.js";
 
@@ -208,7 +209,12 @@ export function parseQualityGateResponse(
 ): SonarQualityGate {
   const parsed = SonarQualityGateResponseSchema.parse(input);
   const normalizedStatus = parsed.projectStatus.status.trim().toUpperCase();
-  const status = normalizedStatus === "OK" ? "OK" : "ERROR";
+  const status: SonarGateStatus =
+    normalizedStatus === "OK"
+      ? "OK"
+      : normalizedStatus === "NONE"
+        ? "NONE"
+        : "ERROR";
   const conditions: SonarCondition[] = parsed.projectStatus.conditions.map(
     (condition) => ({
       metricKey: condition.metricKey,
@@ -222,7 +228,7 @@ export function parseQualityGateResponse(
   return {
     configured: true,
     status,
-    passed: status === "OK",
+    passed: status === "OK" || status === "NONE",
     ...(projectKey === undefined ? {} : { projectKey }),
     conditions,
     fetchedAt: now,
