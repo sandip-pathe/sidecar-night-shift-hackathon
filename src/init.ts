@@ -19,6 +19,12 @@ import {
 
 export const SIDECAR_AGENTS_MARKER = "<!-- sidecar:verify -->";
 export const SIDECAR_HOOK_MARKER = "# sidecar:verify-hook";
+export const SIDECAR_GITIGNORE_ENTRIES = [
+  "runs/",
+  ".sidecar/state/",
+  ".sidecar/memory/",
+  ".sidecar/logs/",
+] as const;
 
 const DEFAULT_POLICY_CONTENT: Record<GovernancePolicyFileName, string> = {
   "apply.md": [
@@ -169,11 +175,52 @@ export interface InitResult {
   shiftConfigPath: string;
   shiftConfig: ShiftConfig;
   shiftConfigWritten: boolean;
+  gitignoreUpdated: boolean;
   hookPath: string | null;
   hookInstalled: boolean;
   mcpAgent: McpAgent | null;
   mcpConfigPath: string | null;
   mcpAction: "created" | "updated" | "skipped" | "not-requested";
+}
+
+// Sidecar writes logs, checkpoints, and reports into runs/ and .sidecar/ while
+// a shift is running. Without ignore entries the fixer sees its own state as a
+// dirty working tree and refuses to start. Existing lines are never removed.
+function ensureRuntimeGitignore(repoPath: string): {
+  created: boolean;
+  updated: boolean;
+} {
+  const gitignorePath = join(repoPath, ".gitignore");
+  const existing = existsSync(gitignorePath)
+    ? readFileSync(gitignorePath, "utf8")
+    : null;
+  const present = new Set(
+    (existing ?? "")
+      .split(/\r?\n/)
+      .map((line) => line.trim()),
+  );
+  const missing = SIDECAR_GITIGNORE_ENTRIES.filter(
+    (entry) => !present.has(entry),
+  );
+
+  if (missing.length === 0) {
+    return { created: false, updated: false };
+  }
+
+  const block = [
+    "# Sidecar runtime state (logs, checkpoints, reports)",
+    ...missing,
+    "",
+  ].join("\n");
+
+  if (existing === null) {
+    writeFileSync(gitignorePath, block, "utf8");
+    return { created: true, updated: true };
+  }
+
+  const separator = existing.length === 0 || existing.endsWith("\n") ? "" : "\n";
+  writeFileSync(gitignorePath, `${existing}${separator}${block}`, "utf8");
+  return { created: false, updated: true };
 }
 
 function writeIfMissing(
@@ -375,6 +422,11 @@ export function runInit(options: InitOptions): InitResult {
     skipped.push(SHIFT_CONFIG_RELATIVE_PATH);
   }
 
+  const gitignore = ensureRuntimeGitignore(repoPath);
+  if (gitignore.created) {
+    created.push(".gitignore");
+  }
+
   let hookPath: string | null = null;
   let hookInstalled = false;
 
@@ -445,6 +497,7 @@ export function runInit(options: InitOptions): InitResult {
     shiftConfigPath: SHIFT_CONFIG_RELATIVE_PATH,
     shiftConfig,
     shiftConfigWritten,
+    gitignoreUpdated: gitignore.updated,
     hookPath,
     hookInstalled,
     mcpAgent,

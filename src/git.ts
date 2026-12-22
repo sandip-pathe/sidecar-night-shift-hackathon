@@ -6,6 +6,23 @@ import type { DiffFileStat, DiffStats } from "./types.js";
 
 const GIT_TIMEOUT_MS = 30_000;
 
+// Sidecar's own runtime artifacts (logs, checkpoints, reports, locks). They are
+// written while a shift runs and must never block a fix attempt or end up in a
+// fix commit.
+const SIDECAR_RUNTIME_PREFIXES = [
+  "runs/",
+  ".sidecar/state/",
+  ".sidecar/memory/",
+  ".sidecar/logs/",
+] as const;
+
+export function isSidecarRuntimePath(filePath: string): boolean {
+  const normalized = filePath.replace(/\\/g, "/").replace(/^\.\//, "");
+  return SIDECAR_RUNTIME_PREFIXES.some((prefix) =>
+    normalized.startsWith(prefix),
+  );
+}
+
 export class GitCommandError extends Error {
   public readonly args: string[];
   public readonly exitCode: number | null;
@@ -122,7 +139,8 @@ export async function assertCleanWorkingTree(repoPath: string): Promise<void> {
   const files = stdout
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter((line) => line.length > 0);
+    .filter((line) => line.length > 0)
+    .filter((line) => !isSidecarRuntimePath(line.slice(3)));
 
   if (files.length > 0) {
     throw new DirtyWorkingTreeError(files);
@@ -344,7 +362,7 @@ export async function listUntrackedFiles(repoPath: string): Promise<string[]> {
 
   return stdout
     .split("\0")
-    .filter((path) => path.length > 0)
+    .filter((path) => path.length > 0 && !isSidecarRuntimePath(path))
     .sort(compareStrings);
 }
 
@@ -387,7 +405,21 @@ export async function commitAll(
   message: string,
   options: { sign?: boolean | undefined } = {},
 ): Promise<string> {
+  // Keep Sidecar's runtime state out of a fix commit, even in a repo whose
+  // .gitignore predates `sidecar init`. `git add` respects .gitignore, and the
+  // cached remove drops anything it staged for the runtime directories.
   await runGit(repoPath, ["add", "--all"]);
+  await runGit(repoPath, [
+    "rm",
+    "--cached",
+    "-r",
+    "-q",
+    "--ignore-unmatch",
+    "runs",
+    ".sidecar/state",
+    ".sidecar/memory",
+    ".sidecar/logs",
+  ]);
   const sign =
     options.sign ?? (await isCommitSigningConfigured(repoPath));
   await runGit(repoPath, buildCommitArgs(message, sign));
@@ -574,7 +606,9 @@ export async function resetAttemptToBase(
     }
 
     const filePath = line.slice(3).trim();
-    return !preservedUntracked.has(filePath);
+    return (
+      !preservedUntracked.has(filePath) && !isSidecarRuntimePath(filePath)
+    );
   });
 
   if (unexpected.length > 0) {

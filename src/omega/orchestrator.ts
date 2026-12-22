@@ -1635,7 +1635,7 @@ async function processIssueWithCrew(input: {
     throw new Error(
       `Omega crew finished issue ${input.issue.id} without a Gatekeeper verdict (progress=${finalProgress?.status ?? "missing"}); mechanic output: ${JSON.stringify(
         crewResult.outputs.mechanic,
-      )}`,
+      )}; gatekeeper output: ${JSON.stringify(crewResult.outputs.gatekeeper)}`,
     );
   }
 

@@ -58,6 +58,42 @@ describe("git isolation and rollback", () => {
     );
   });
 
+  it("ignores Sidecar runtime artifacts when checking cleanliness", async () => {
+    const repoPath = await createGitRepo();
+    writeRepoFile(
+      repoPath,
+      "runs/overnight-1/state.json",
+      "{}\n",
+    );
+    writeRepoFile(repoPath, "runs/sidecar-2026-12-22.log", "log\n");
+    writeRepoFile(repoPath, ".sidecar/state/crash-run.json", "{}\n");
+    writeRepoFile(repoPath, ".sidecar/logs/run.log", "log\n");
+
+    const snapshot = await createBranchIsolation(repoPath, "issue-runtime");
+
+    expect(snapshot.branch).toBe("sidecar/issue-runtime");
+    expect(await getCurrentBranch(repoPath)).toBe("sidecar/issue-runtime");
+  });
+
+  it("does not commit Sidecar runtime artifacts into a fix branch", async () => {
+    const repoPath = await createGitRepo();
+    const snapshot = await createBranchIsolation(repoPath, "issue-clean-commit");
+    writeRepoFile(repoPath, "runs/overnight-1/state.json", "{}\n");
+    writeRepoFile(repoPath, "src/a.ts", "export const a = 2;\n");
+
+    const { commitAll } = await import("../src/git.js");
+    await commitAll(repoPath, "fix: change a");
+    const committed = await execa(
+      "git",
+      ["show", "--name-only", "--pretty=format:", "HEAD"],
+      { cwd: repoPath },
+    );
+
+    expect(committed.stdout).toContain("src/a.ts");
+    expect(committed.stdout).not.toContain("runs/");
+    expect(snapshot.baseCommit).not.toBe("");
+  });
+
   it("isolates on sidecar/<issue-id>, reports diff stats, and safely rolls back", async () => {
     const repoPath = await createGitRepo();
     const snapshot = await createBranchIsolation(repoPath, "issue-1");

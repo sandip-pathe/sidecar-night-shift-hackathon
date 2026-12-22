@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-22c55e?style=for-the-badge&logo=opensourceinitiative&logoColor=white"></a>
-  <img alt="Tests Passing" src="https://img.shields.io/badge/tests-201%20passing-22c55e?style=for-the-badge&logo=vitest&logoColor=white">
+  <img alt="Tests Passing" src="https://img.shields.io/badge/tests-205%20passing-22c55e?style=for-the-badge&logo=vitest&logoColor=white">
   <img alt="Node 22+" src="https://img.shields.io/badge/node-22%2B-339933?style=for-the-badge&logo=node.js&logoColor=white">
   <img alt="TypeScript + Python" src="https://img.shields.io/badge/TypeScript%20%2B%20Python-3178c6?style=for-the-badge&logo=typescript&logoColor=white">
   <a href="https://sonarcloud.io/dashboard?id=YOUR_PROJECT_KEY"><img alt="SonarQube Cloud Quality Gate" src="https://sonarcloud.io/api/project_badges/measure?project=YOUR_PROJECT_KEY&amp;metric=alert_status"></a>
@@ -442,4 +442,4 @@ Good first contributions: add a new AST slop rule, add a Python scanner pattern,
 npm run check
 ```
 
-Current suite: **37 test files, 201 tests passing** across the existing Sidecar harness plus Omega 3-agent handoffs, onboarding wizard + shift-config resolution chain, `init --hook` / `init --mcp`, `doctor`, headless `tirion --prompt` success/timeout/non-zero handling, SonarQube Cloud API + Quality Gate parsing, atomic checkpoints + Omega memory, the SIGKILL crash/resume test, overnight cycle logs, triage-first Morning Reports (Needs You first, collapsed detail sections, crash timeline, PR links), `--open-pr` GitHub PR handoff, and Discord/Slack webhook payloads.
+Current suite: **37 test files, 205 tests passing** across the existing Sidecar harness plus Omega 3-agent handoffs, onboarding wizard + shift-config resolution chain, `init --hook` / `init --mcp`, `doctor`, headless `tirion --prompt` success/timeout/non-zero handling, SonarQube Cloud API + Quality Gate parsing, atomic checkpoints + Omega memory, the SIGKILL crash/resume test, overnight cycle logs, triage-first Morning Reports (Needs You first, collapsed detail sections, crash timeline, PR links), `--open-pr` GitHub PR handoff, and Discord/Slack webhook payloads.

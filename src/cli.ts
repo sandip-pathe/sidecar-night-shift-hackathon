@@ -890,6 +890,12 @@ program
         console.log("updated AGENTS.md with a Verify with Sidecar section");
       }
 
+      if (result.gitignoreUpdated && !result.created.includes(".gitignore")) {
+        console.log(
+          "updated .gitignore with Sidecar runtime entries (runs/, .sidecar/state/, .sidecar/memory/, .sidecar/logs/)",
+        );
+      }
+
       if (result.hookInstalled) {
         console.log(`installed ${result.hookPath} (runs sidecar verify before push)`);
       } else if (options.hook === true) {

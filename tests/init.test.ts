@@ -182,6 +182,40 @@ describe("sidecar init --hook", () => {
     );
   });
 
+  it("adds Sidecar runtime entries to .gitignore without removing existing lines", () => {
+    const repoPath = createTempDir("sidecar-init-gitignore-");
+    temporaryDirs.push(repoPath);
+    writeRepoFile(repoPath, ".gitignore", "node_modules/\n.env\n");
+
+    const first = runInit({ repoPath });
+
+    expect(first.gitignoreUpdated).toBe(true);
+    expect(first.created).not.toContain(".gitignore");
+    const gitignore = readFileSync(join(repoPath, ".gitignore"), "utf8");
+    expect(gitignore).toContain("node_modules/");
+    expect(gitignore).toContain("\nruns/\n");
+    expect(gitignore).toContain(".sidecar/state/");
+    expect(gitignore).toContain(".sidecar/memory/");
+    expect(gitignore).toContain(".sidecar/logs/");
+
+    const second = runInit({ repoPath });
+
+    expect(second.gitignoreUpdated).toBe(false);
+    expect(readFileSync(join(repoPath, ".gitignore"), "utf8")).toBe(gitignore);
+  });
+
+  it("creates .gitignore when the repo has none", () => {
+    const repoPath = createTempDir("sidecar-init-gitignore-new-");
+    temporaryDirs.push(repoPath);
+
+    const result = runInit({ repoPath });
+
+    expect(result.created).toContain(".gitignore");
+    const gitignore = readFileSync(join(repoPath, ".gitignore"), "utf8");
+    expect(gitignore).toContain("runs/");
+    expect(gitignore).toContain(".sidecar/state/");
+  });
+
   it("does nothing when the repo has no .git directory", () => {
     const repoPath = createTempDir("sidecar-init-hook-nogit-");
     temporaryDirs.push(repoPath);
