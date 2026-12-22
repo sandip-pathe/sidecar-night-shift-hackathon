@@ -23,7 +23,7 @@
 - [ ] Capture redacted Nexus Savings screenshot
 - [ ] Confirm the required Nexus line is spoken verbatim
 - [ ] Upload the demo video and redacted screenshots
-- [ ] Submit the project on HackerSquad
+- [ ] Submit the project on MakeDevDays Nightshift
 
 ## Final Safety Check
 

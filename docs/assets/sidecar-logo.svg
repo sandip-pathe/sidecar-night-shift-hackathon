@@ -1,15 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="560" height="240" viewBox="0 0 560 240" role="img" aria-label="Sidecar logo">
-  <rect width="560" height="240" rx="28" fill="#ffffff"/>
-  <rect x="1.5" y="1.5" width="557" height="237" rx="26.5" fill="none" stroke="#e2e8f0" stroke-width="3"/>
-  <g transform="translate(58 58)">
-    <rect x="0" y="0" width="104" height="104" rx="24" fill="#0b1220"/>
-    <path d="M24 72 L24 48 Q24 32 40 32 L64 32 Q80 32 80 48 L80 72" fill="none" stroke="#38bdf8" stroke-width="9" stroke-linecap="round"/>
-    <circle cx="36" cy="74" r="10" fill="#38bdf8"/>
-    <circle cx="68" cy="74" r="10" fill="#38bdf8"/>
-    <path d="M40 49 L64 49" stroke="#22c55e" stroke-width="8" stroke-linecap="round"/>
-    <path d="M44 61 L60 61" stroke="#f59e0b" stroke-width="7" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="200" viewBox="0 0 640 200" role="img" aria-label="Sidecar logo">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B1220"/>
+      <stop offset="1" stop-color="#16233F"/>
+    </linearGradient>
+    <linearGradient id="s" x1="0" y1="124" x2="0" y2="392" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#38BDF8"/>
+      <stop offset="1" stop-color="#22C55E"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="200" rx="24" fill="#050A14"/>
+  <rect x="1.5" y="1.5" width="637" height="197" rx="22.5" fill="none" stroke="#1E293B" stroke-width="3"/>
+  <g transform="translate(36 36) scale(0.25)">
+    <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+    <rect x="4" y="4" width="504" height="504" rx="112" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="8"/>
+    <path d="M350 124 H230 A66 66 0 0 0 230 256 H282 A68 68 0 0 1 282 392 H162" fill="none" stroke="url(#s)" stroke-width="64" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="420" cy="122" r="15" fill="#F59E0B"/>
+    <circle cx="408" cy="408" r="68" fill="#22C55E"/>
+    <path d="M378 404 L398 424 L438 380" fill="none" stroke="#06101F" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
-  <text x="194" y="104" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="54" font-weight="800" fill="#0b1220" letter-spacing="2">SIDECAR</text>
-  <text x="197" y="140" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#475569" letter-spacing="3">AI PROPOSES. ORACLES DECIDE.</text>
-  <text x="197" y="170" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="15" fill="#64748b">Deterministic verification before main</text>
+  <text x="196" y="96" font-family="'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="52" font-weight="800" fill="#F8FAFC" letter-spacing="1.5">SIDECAR</text>
+  <text x="198" y="128" font-family="'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="700" fill="#38BDF8" letter-spacing="2">AI PROPOSES. ORACLES DECIDE.</text>
+  <text x="198" y="156" font-family="'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="14" fill="#94A3B8">Deterministic verification before main</text>
 </svg>
