@@ -53,6 +53,7 @@ export interface SonarClientOptions {
   env?: NodeJS.ProcessEnv | undefined;
   fetchImpl?: SonarFetch | undefined;
   timeoutMs?: number | undefined;
+  enabled?: boolean | undefined;
 }
 
 export interface SonarIssueQuery {
@@ -274,7 +275,13 @@ export class SonarQubeCloudClient {
   private readonly timeoutMs: number;
 
   public constructor(options: SonarClientOptions = {}) {
-    this.config = options.config ?? resolveSonarConfig(options.env);
+    if (options.enabled === false) {
+      this.config = {
+        hostUrl: options.config?.hostUrl ?? DEFAULT_SONAR_HOST_URL,
+      };
+    } else {
+      this.config = options.config ?? resolveSonarConfig(options.env);
+    }
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.timeoutMs = options.timeoutMs ?? 15_000;
   }

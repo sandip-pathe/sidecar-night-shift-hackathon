@@ -71,9 +71,17 @@ export class RunLogger {
     elapsedMs: number;
     fixed: number;
     quarantined: number;
-    sonarStatus: string;
+    sonarStatus?: string | undefined;
   }): void {
-    this.event("cycle_heartbeat", input);
+    this.event("cycle_heartbeat", {
+      cycle: input.cycle,
+      elapsedMs: input.elapsedMs,
+      fixed: input.fixed,
+      quarantined: input.quarantined,
+      ...(input.sonarStatus === undefined
+        ? {}
+        : { sonarStatus: input.sonarStatus }),
+    });
   }
 
   public handoff(
@@ -105,6 +113,9 @@ export class RunLogger {
   }
 
   public sonarGate(gate: SonarQualityGate, issueId?: string): void {
+    if (!gate.configured) {
+      return;
+    }
     this.event("sonar_gate", {
       ...(issueId === undefined ? {} : { issueId }),
       configured: gate.configured,
@@ -125,12 +136,25 @@ export class RunLogger {
     cycles: number;
     fixed: number;
     quarantined: number;
-    sonarStatus: string;
-    issueDelta: number | null;
+    sonarStatus?: string | undefined;
+    issueDelta?: number | null | undefined;
     reportMarkdown: string;
     reportHtml: string;
   }): void {
-    this.event("shift_summary", input);
+    this.event("shift_summary", {
+      shiftId: input.shiftId,
+      cycles: input.cycles,
+      fixed: input.fixed,
+      quarantined: input.quarantined,
+      ...(input.sonarStatus === undefined
+        ? {}
+        : { sonarStatus: input.sonarStatus }),
+      ...(input.issueDelta === undefined
+        ? {}
+        : { issueDelta: input.issueDelta }),
+      reportMarkdown: input.reportMarkdown,
+      reportHtml: input.reportHtml,
+    });
   }
 
   private describeEvent(
@@ -141,7 +165,7 @@ export class RunLogger {
       case "shift_started":
         return `SHIFT_STARTED shift=${String(data.shiftId)} repo=${String(data.repoPath)} worker=${String(data.workerMode)}`;
       case "cycle_heartbeat":
-        return `CYCLE_HEARTBEAT cycle=${String(data.cycle)} elapsedMs=${String(data.elapsedMs)} fixed=${String(data.fixed)} quarantined=${String(data.quarantined)} sonar=${String(data.sonarStatus)}`;
+        return `CYCLE_HEARTBEAT cycle=${String(data.cycle)} elapsedMs=${String(data.elapsedMs)} fixed=${String(data.fixed)} quarantined=${String(data.quarantined)}${data.sonarStatus === undefined ? "" : ` sonar=${String(data.sonarStatus)}`}`;
       case "agent_handoff":
         return `AGENT_HANDOFF ${String(data.from)} -> ${String(data.to)} issue=${String(data.issueId)}`;
       case "agent_handoff_chain":
@@ -159,7 +183,7 @@ export class RunLogger {
         return `${stopped}${resumed}`;
       }
       case "shift_summary":
-        return `SHIFT_SUMMARY shift=${String(data.shiftId)} cycles=${String(data.cycles)} fixed=${String(data.fixed)} quarantined=${String(data.quarantined)} sonar=${String(data.sonarStatus)} issueDelta=${String(data.issueDelta ?? "n/a")}`;
+        return `SHIFT_SUMMARY shift=${String(data.shiftId)} cycles=${String(data.cycles)} fixed=${String(data.fixed)} quarantined=${String(data.quarantined)}${data.sonarStatus === undefined ? "" : ` sonar=${String(data.sonarStatus)} issueDelta=${String(data.issueDelta ?? "n/a")}`}`;
       case "cycle_failed":
         return `CYCLE_FAILED cycle=${String(data.cycle)} error=${String(data.error)}`;
       default:

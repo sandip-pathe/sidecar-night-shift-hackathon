@@ -35,7 +35,7 @@ export function buildMorningReportSummary(state: ShiftState): string {
   const lines = [
     `Sidecar Morning Report - ${state.shiftId}`,
     `Cycles: ${state.cyclesRun ?? 1}`,
-    sonarSummary(state),
+    ...(state.sonar?.configured === true ? [sonarSummary(state)] : []),
     `Fixed (${fixedIds.length}): ${fixedIds.length > 0 ? fixedIds.join(", ") : "none"}`,
     `Quarantined (${quarantinedIds.length}): ${quarantinedIds.length > 0 ? quarantinedIds.join(", ") : "none"}`,
   ];

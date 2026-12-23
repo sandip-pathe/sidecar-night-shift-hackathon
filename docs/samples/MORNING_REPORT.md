@@ -130,7 +130,6 @@ Lines changed: 37 (+37/-0, limit 60)
 - Cost per verified fix: **$0.0122** (estimated USD from configured token rates)
 - Elapsed: **280803ms**
 - Cycles run: **1** — heartbeat `C1`
-- SonarQube Quality Gate: **NOT CONFIGURED** (local-only scan)
 
 ## Rolled Back (Quarantine Autopsy)
 

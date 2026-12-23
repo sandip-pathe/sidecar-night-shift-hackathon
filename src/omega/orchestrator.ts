@@ -97,6 +97,7 @@ import {
   SidecarOmegaMemory,
 } from "./memory.js";
 import { runScout } from "./scout.js";
+import { readShiftConfig } from "../shiftConfig.js";
 import type { ScoutResult } from "./scout.js";
 
 export interface MechanicHandlerContext {
@@ -701,8 +702,8 @@ async function finalizeRun(input: {
     cycles: state.cyclesRun ?? 1,
     fixed: state.fixedBranches.length,
     quarantined: state.quarantined.length,
-    sonarStatus: sonar.status,
-    issueDelta: sonar.issueDelta ?? null,
+    sonarStatus: sonar.configured ? sonar.status : undefined,
+    issueDelta: sonar.configured ? sonar.issueDelta ?? null : undefined,
     reportMarkdown: report.markdownPath,
     reportHtml: report.htmlPath,
   });
@@ -1277,7 +1278,7 @@ async function runGatekeeperSonarPhase(
     status: "completed",
     issueId: issue.id,
     nextStep: evaluation.passed ? "committed" : "quarantined",
-    evidence: `sonar=${sonar.status} local=${evaluation.passed ? "pass" : "fail"}`,
+    evidence: `${sonar.configured ? `sonar=${sonar.status} ` : ""}local=${evaluation.passed ? "pass" : "fail"}`,
     now: nowIso(options),
   });
   logger.sonarGate(sonar, issue.id);
@@ -1715,15 +1716,18 @@ async function runScoutStep(input: {
   state = saveLegacyShiftState(runDir, state);
   const nextStep: StepName =
     filteredQueue.length === 0 ? "reported" : "branch_ready";
+  const sonarSummary = scoutResult.sonar.configured
+    ? ` sonar=${scoutResult.sonarIssueCount} sonarGate=${scoutResult.sonar.status}`
+    : "";
   checkpoint = await checkpointStore.recordStep(checkpoint, {
     step: "scouted",
     status: "completed",
     nextStep,
-    evidence: `local=${scoutResult.localIssueCount} sonar=${scoutResult.sonarIssueCount} queued=${filteredQueue.length} sonarGate=${scoutResult.sonar.status}`,
+    evidence: `local=${scoutResult.localIssueCount}${sonarSummary} queued=${filteredQueue.length}`,
     now: nowIso(options),
   });
   logger.info(
-    `SCOUTED local=${scoutResult.localIssueCount} sonar=${scoutResult.sonarIssueCount} queued=${filteredQueue.length} sonarGate=${scoutResult.sonar.status}`,
+    `SCOUTED local=${scoutResult.localIssueCount}${sonarSummary} queued=${filteredQueue.length}`,
   );
   logger.sonarGate(scoutResult.sonar);
   await options.onStepTransition?.(checkpoint, nextStep);
@@ -1961,7 +1965,11 @@ async function resumeOmegaCrewShiftUnlocked(
   );
   state = reconcileStateFromCheckpoint(state, checkpoint);
   const workerMode = options.worker ?? checkpoint.workerMode;
-  const sonarClient = options.sonarClient ?? new SonarQubeCloudClient();
+  const sonarClient =
+    options.sonarClient ??
+    new SonarQubeCloudClient({
+      enabled: readShiftConfig(repoPath)?.sonar === true,
+    });
 
   if (checkpoint.status === "completed") {
     const report = writeDualMorningReport(runDir, state);
@@ -2113,7 +2121,11 @@ async function runOmegaCrewShiftUnlocked(
   });
   checkpoint = await checkpointStore.initialize(checkpoint);
   logger.shiftStarted({ shiftId, repoPath, workerMode });
-  const sonarClient = options.sonarClient ?? new SonarQubeCloudClient();
+  const sonarClient =
+    options.sonarClient ??
+    new SonarQubeCloudClient({
+      enabled: readShiftConfig(repoPath)?.sonar === true,
+    });
   const scoutStep = await runScoutStep({
     repoPath,
     checkpoint,
@@ -2127,8 +2139,11 @@ async function runOmegaCrewShiftUnlocked(
   let state = scoutStep.state;
 
   if (options.dryRun === true) {
+    const sonarSummary = scoutStep.scoutResult.sonar.configured
+      ? ` sonar=${scoutStep.scoutResult.sonar.status}`
+      : "";
     logger.info(
-      `DRY_RUN queued=${checkpoint.queue.length} sonar=${scoutStep.scoutResult.sonar.status}`,
+      `DRY_RUN queued=${checkpoint.queue.length}${sonarSummary}`,
     );
     return finalizeRun({
       state,

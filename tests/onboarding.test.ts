@@ -1,8 +1,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   commandOnPath,
+  createReadlinePromptSession,
   runInitWizard,
   type PromptSession,
 } from "../src/onboarding.js";
@@ -46,6 +48,24 @@ function fakeSession(answers: string[]): PromptSession & {
     close: () => {},
   };
 }
+
+describe("createReadlinePromptSession", () => {
+  it("returns trimmed input and falls back to the default", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const session = createReadlinePromptSession(input, output);
+
+    const defaultAnswer = session.prompt("Window hours", "6");
+    input.write("\n");
+    expect(await defaultAnswer).toBe("6");
+
+    const customAnswer = session.prompt("Worker", "tirion");
+    input.write("  api  \n");
+    expect(await customAnswer).toBe("api");
+
+    session.close();
+  });
+});
 
 describe("commandOnPath", () => {
   it("uses TIRION_BIN as an override for tirion and checks it exists", () => {
@@ -172,7 +192,7 @@ describe("runInitWizard non-interactive (--yes / agent / CI)", () => {
 describe("runInitWizard interactive", () => {
   it("asks every question and persists the typed answers", async () => {
     const repoPath = tempRepo("sidecar-onboarding-interactive-");
-    const session = fakeSession(["4", "3", "0.25", "api", "y", "https://hooks.example/x"]);
+    const session = fakeSession(["4", "3", "0.25", "api", "https://hooks.example/x"]);
 
     const result = await runInitWizard({
       repoPath,
@@ -181,20 +201,19 @@ describe("runInitWizard interactive", () => {
       tirionDetected: true,
     });
 
-    expect(session.asked).toHaveLength(6);
+    expect(session.asked).toHaveLength(5);
     expect(session.asked[0]).toContain("Max window in hours");
     expect(session.asked[1]).toContain("Max budget in USD");
     expect(session.asked[2]).toContain("Reserve for your own session");
     expect(session.asked[3]).toContain("Coding worker");
-    expect(session.asked[4]).toContain("SonarQube gate");
-    expect(session.asked[5]).toContain("webhook URL");
+    expect(session.asked[4]).toContain("webhook URL");
 
     expect(result.plan).toEqual({
       maxWindowHours: 4,
       maxBudgetUsd: 3,
       reserveUsd: 0.25,
       worker: "api",
-      sonar: true,
+      sonar: false,
       webhookUrl: "https://hooks.example/x",
     });
     expect(readShiftConfig(repoPath)).toEqual(result.plan);
@@ -203,7 +222,7 @@ describe("runInitWizard interactive", () => {
 
   it("does not re-ask questions already answered by flags", async () => {
     const repoPath = tempRepo("sidecar-onboarding-mixed-");
-    const session = fakeSession(["3", "api", "n", ""]);
+    const session = fakeSession(["api", ""]);
 
     const result = await runInitWizard({
       repoPath,
@@ -215,7 +234,7 @@ describe("runInitWizard interactive", () => {
       tirionDetected: true,
     });
 
-    expect(session.asked).toHaveLength(4);
+    expect(session.asked).toHaveLength(2);
     expect(result.plan).toEqual({
       maxWindowHours: 4,
       maxBudgetUsd: 2,
@@ -234,8 +253,6 @@ describe("runInitWizard interactive", () => {
       "0.2",
       "robot",
       "tirion",
-      "maybe",
-      "n",
       "",
     ]);
 
@@ -249,7 +266,7 @@ describe("runInitWizard interactive", () => {
     expect(result.plan.maxWindowHours).toBe(5);
     expect(result.plan.worker).toBe("tirion");
     expect(result.plan.sonar).toBe(false);
-    expect(session.asked.length).toBe(9);
+    expect(session.asked.length).toBe(7);
     expect(session.asked[1]).toContain("max window hours must be a positive number");
   });
 
@@ -271,7 +288,7 @@ describe("runInitWizard interactive", () => {
 
   it("omits webhookUrl when the user leaves it blank", async () => {
     const repoPath = tempRepo("sidecar-onboarding-nowebhook-");
-    const session = fakeSession(["6", "5", "0.2", "tirion", "n", ""]);
+    const session = fakeSession(["6", "5", "0.2", "tirion", ""]);
 
     const result = await runInitWizard({
       repoPath,

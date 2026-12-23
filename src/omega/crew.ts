@@ -89,7 +89,7 @@ export function createSidecarOmegaCrew(options: SidecarCrewOptions) {
   const scoutTool = tool({
     name: "scout_chore_queue",
     description:
-      "Query SonarQube Cloud and local deterministic scanners, deduplicate findings, and persist the prioritized chore queue.",
+      "Run local deterministic scanners, deduplicate findings, and persist the prioritized chore queue.",
     execute: async () => {
       const output = await options.handlers.scout();
       options.onHandoff?.("scout", "mechanic", currentIssueId);
@@ -111,7 +111,7 @@ export function createSidecarOmegaCrew(options: SidecarCrewOptions) {
   const gatekeeperTool = tool({
     name: "gatekeeper_verify",
     description:
-      "Run the five deterministic oracles, check the SonarQube Cloud Quality Gate, and commit or quarantine the patch.",
+      "Run the five deterministic oracles and commit or quarantine the patch.",
     execute: async () => {
       const output = await options.handlers.gatekeeper();
       return toJsonValue(output);
@@ -125,7 +125,7 @@ export function createSidecarOmegaCrew(options: SidecarCrewOptions) {
         id: "scout",
         name: "Scout Agent",
         description:
-          "Finds real SonarQube Cloud and local deterministic chore candidates.",
+          "Finds local deterministic chore candidates.",
         instructions:
           "Run the scout tool, return its JSON queue, then hand the queue to the mechanic.",
         model: provider.id,
@@ -146,8 +146,7 @@ export function createSidecarOmegaCrew(options: SidecarCrewOptions) {
       agent({
         id: "gatekeeper",
         name: "Gatekeeper Agent",
-        description:
-          "Verifies patches with five oracles and the SonarQube Cloud gate.",
+        description: "Verifies patches with five deterministic oracles.",
         instructions:
           "Run the gatekeeper tool for the current issue and return its JSON verdict.",
         model: provider.id,
@@ -164,7 +163,7 @@ export function createSidecarOmegaCrew(options: SidecarCrewOptions) {
         agent: "scout",
         description:
           "Scout repository for run {runId} and issue {issueId}; produce the prioritized chore queue.",
-        expectedOutput: "JSON chore queue and SonarQube status",
+        expectedOutput: "JSON chore queue",
         context: [],
       },
       {
@@ -179,7 +178,7 @@ export function createSidecarOmegaCrew(options: SidecarCrewOptions) {
         id: "gatekeeper",
         agent: "gatekeeper",
         description:
-          "Verify issue {issueId} for run {runId} with five deterministic oracles and SonarQube Cloud.",
+          "Verify issue {issueId} for run {runId} with five deterministic oracles.",
         expectedOutput: "JSON gatekeeper verdict",
         context: ["scout", "mechanic"],
       },

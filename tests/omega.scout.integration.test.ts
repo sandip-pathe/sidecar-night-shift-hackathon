@@ -11,6 +11,8 @@ import { cleanupTempDir, createTempDir, writeRepoFile } from "./helpers.js";
 
 const temporaryDirs: string[] = [];
 const originalSonarToken = process.env.SONAR_TOKEN;
+const originalSonarProjectKey = process.env.SONAR_PROJECT_KEY;
+const originalSonarOrg = process.env.SONAR_ORG;
 
 function createTempRoot(): string {
   const root = createTempDir("sidecar-scout-");
@@ -58,6 +60,16 @@ afterEach(() => {
     delete process.env.SONAR_TOKEN;
   } else {
     process.env.SONAR_TOKEN = originalSonarToken;
+  }
+  if (originalSonarProjectKey === undefined) {
+    delete process.env.SONAR_PROJECT_KEY;
+  } else {
+    process.env.SONAR_PROJECT_KEY = originalSonarProjectKey;
+  }
+  if (originalSonarOrg === undefined) {
+    delete process.env.SONAR_ORG;
+  } else {
+    process.env.SONAR_ORG = originalSonarOrg;
   }
 
   for (const directory of temporaryDirs.splice(0)) {
@@ -174,8 +186,24 @@ describe("Scout agent and Omega crew integration", () => {
     ).toBe(true);
   });
 
+  it("ignores Sonar env credentials in runScout unless explicitly enabled", async () => {
+    process.env.SONAR_TOKEN = "sonar-secret";
+    process.env.SONAR_PROJECT_KEY = "sidecar-project";
+    process.env.SONAR_ORG = "sidecar-org";
+    const root = createTempRoot();
+    const repoPath = await createTargetRepo(root);
+
+    const scout = await runScout({ repoPath });
+
+    expect(scout.sonar.configured).toBe(false);
+    expect(scout.sonar.status).toBe("NOT_CONFIGURED");
+    expect(scout.sonarIssueCount).toBe(0);
+  });
+
   it("runs the default Omega crew path end-to-end through runSidecarShift", async () => {
-    delete process.env.SONAR_TOKEN;
+    process.env.SONAR_TOKEN = "sonar-secret";
+    process.env.SONAR_PROJECT_KEY = "sidecar-project";
+    process.env.SONAR_ORG = "sidecar-org";
     const root = createTempRoot();
     const repoPath = await createTargetRepo(root);
     const runsDir = join(root, "runs");
@@ -213,6 +241,7 @@ describe("Scout agent and Omega crew integration", () => {
     expect(result.processedCount).toBe(1);
     expect(result.state.fixedBranches).toHaveLength(1);
     expect(result.state.fixedBranches[0]?.branch).toMatch(/^sidecar\//);
+    expect(result.state.sonar?.configured).toBe(false);
     expect(result.state.sonar?.status).toBe("NOT_CONFIGURED");
     expect(existsSync(getRunCheckpointPath(repoPath, "crew-e2e"))).toBe(true);
     expect(existsSync(join(repoPath, ".sidecar", "memory", "crew-e2e.json"))).toBe(
@@ -224,10 +253,12 @@ describe("Scout agent and Omega crew integration", () => {
     expect(checkpoint.status).toBe("completed");
     const markdown = readFileSync(result.markdownPath, "utf8");
     expect(markdown).toContain("Proven Fixes");
-    expect(markdown).toContain("SonarQube Quality Gate: **NOT CONFIGURED**");
+    expect(markdown).not.toContain("SonarQube");
     expect(markdown).toContain("Needs You");
     const log = readFileSync(result.state.logPaths?.human ?? "", "utf8");
     expect(log).toContain("Scout -> Mechanic -> Gatekeeper");
     expect(log).toContain("TIRION issue=");
+    expect(log).not.toContain("SONAR_GATE");
+    expect(log).not.toContain("sonar=");
   });
 });

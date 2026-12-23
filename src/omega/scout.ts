@@ -195,7 +195,8 @@ export async function runScout(options: ScoutOptions): Promise<ScoutResult> {
     testCommand: options.testCommand,
     timeoutMs: options.timeoutMs,
   });
-  const sonarClient = options.sonarClient ?? new SonarQubeCloudClient();
+  const sonarClient =
+    options.sonarClient ?? new SonarQubeCloudClient({ enabled: false });
   const sonar = await collectSonar(sonarClient);
   const sonarIssues = sonar.issues.issues
     .map((issue) =>

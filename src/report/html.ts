@@ -177,8 +177,7 @@ function crashRecoveryCards(state: ShiftState): string {
 
 function crashTimelineStrip(state: ShiftState): string {
   const cycles = state.cyclesRun ?? 1;
-  const beats = Array.from({ length: cycles }, () => '<li class="beat"></li>')
-    .join("");
+  const beats = '<li class="beat"></li>'.repeat(cycles);
   const entries = state.crashRecovery ?? [];
 
   const markers = entries
@@ -276,6 +275,14 @@ export function renderHtmlReport(inputState: ShiftState): string {
   );
   const cycles = state.cyclesRun ?? 1;
   const sonarVerdict = sonarVerdictText(state);
+  const sonarBlock =
+    state.sonar?.configured === true
+      ? `<div class="metric"><strong>${escapeHtml(sonarVerdict)}</strong><span>SonarQube gate</span></div>`
+      : "";
+  const sonarSummaryBlock =
+    state.sonar?.configured === true
+      ? `<p><strong>SonarQube Quality Gate:</strong> ${escapeHtml(sonarSummaryText(state))}</p>`
+      : "";
 
   return `<!doctype html>
 <html lang="en">
@@ -474,9 +481,9 @@ export function renderHtmlReport(inputState: ShiftState): string {
       <div class="metric"><strong>$${costPerVerifiedFix.toFixed(4)}</strong><span>Cost / verified fix ${escapeHtml(costUsdNote(costPerVerifiedFix))}</span></div>
       <div class="metric"><strong>${elapsedMs}ms</strong><span>Elapsed</span></div>
       <div class="metric"><strong>${cycles}</strong><span>Cycles run</span></div>
-      <div class="metric"><strong>${escapeHtml(sonarVerdict)}</strong><span>SonarQube gate</span></div>
+      ${sonarBlock}
     </div>
-    <p><strong>SonarQube Quality Gate:</strong> ${escapeHtml(sonarSummaryText(state))}</p>
+    ${sonarSummaryBlock}
   </section>
   ${detailBlocks(state)}
 </main>

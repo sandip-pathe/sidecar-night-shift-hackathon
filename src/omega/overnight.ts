@@ -337,7 +337,9 @@ export async function runOvernightShift(
       fixed: cycleResult?.state.fixedBranches.length ?? 0,
       quarantined: cycleResult?.state.quarantined.length ?? 0,
       sonarStatus:
-        cycleResult?.state.sonar?.status ?? "NOT_CONFIGURED",
+        cycleResult?.state.sonar?.configured === true
+          ? cycleResult.state.sonar.status
+          : undefined,
     });
 
     const pendingCount = (cycleResult?.state.issues ?? []).filter(
@@ -407,8 +409,14 @@ export async function runOvernightShift(
     cycles: cyclesRun,
     fixed: aggregate.fixedBranches.length,
     quarantined: aggregate.quarantined.length,
-    sonarStatus: aggregate.sonar?.status ?? "NOT_CONFIGURED",
-    issueDelta: aggregate.sonar?.issueDelta ?? null,
+    sonarStatus:
+      aggregate.sonar?.configured === true
+        ? aggregate.sonar.status
+        : undefined,
+    issueDelta:
+      aggregate.sonar?.configured === true
+        ? aggregate.sonar.issueDelta ?? null
+        : undefined,
     reportMarkdown: report.markdownPath,
     reportHtml: report.htmlPath,
   });

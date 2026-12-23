@@ -6,4 +6,4 @@ max-window-hours: 6.5
 max-budget-usd: 20
 reserve-usd: 0.2
 worker: tirion
-sonar: enabled
+sonar: disabled

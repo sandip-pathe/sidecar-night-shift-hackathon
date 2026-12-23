@@ -223,6 +223,34 @@ describe("SonarQube Cloud client", () => {
     });
   });
 
+  it("ignores Sonar env credentials when explicitly disabled", async () => {
+    const fetchImpl = vi.fn();
+    const client = new SonarQubeCloudClient({
+      enabled: false,
+      env: {
+        SONAR_TOKEN: "sonar-secret",
+        SONAR_PROJECT_KEY: "sidecar-project",
+        SONAR_ORG: "sidecar-org",
+        SONAR_HOST_URL: "https://sonar.example.test",
+      },
+      fetchImpl,
+    });
+
+    expect(client.isConfigured()).toBe(false);
+    expect(client.config).toEqual({ hostUrl: "https://sonarcloud.io" });
+    expect(await client.fetchIssues()).toMatchObject({
+      configured: false,
+      total: 0,
+      issues: [],
+    });
+    expect(await client.fetchQualityGateStatus()).toMatchObject({
+      configured: false,
+      status: "NOT_CONFIGURED",
+      passed: true,
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it("surfaces HTTP errors without leaking tokens", async () => {
     const fetchImpl = vi.fn(async () =>
       new Response("denied for fw_secret_token_123", { status: 401 }),

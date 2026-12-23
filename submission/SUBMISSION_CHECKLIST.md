@@ -21,7 +21,7 @@
 - [x] `.env` is gitignored and no secrets are committed
 - [ ] `runs/sidecar-<date>.log`, `runs/sidecar-<date>.jsonl`, and `runs/README.md` are committed (note: `runs/*` is gitignored by default)
 - [ ] Morning report committed or linked
-- [ ] SonarQube gate shown in the demo and recorded in `SONAR_GATE` log events
+- [ ] SonarQube Cloud Quality Gate is passing on `main` before submission (external compliance check; not part of the agent loop)
 
 ## Final safety check
 

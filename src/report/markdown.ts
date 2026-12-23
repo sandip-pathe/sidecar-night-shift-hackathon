@@ -300,7 +300,9 @@ export function renderMarkdownReport(inputState: ShiftState): string {
     `- Cost per verified fix: **$${costPerVerifiedFix.toFixed(4)}** ${costUsdNote(costPerVerifiedFix)}`,
     `- Elapsed: **${elapsedMs}ms**`,
     `- Cycles run: **${cycles}** — heartbeat \`${heartbeat}\``,
-    `- SonarQube Quality Gate: ${sonarSummary(state)}`,
+    ...(state.sonar?.configured === true
+      ? [`- SonarQube Quality Gate: ${sonarSummary(state)}`]
+      : []),
     "",
     ...(state.settlement === undefined
       ? []

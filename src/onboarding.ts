@@ -105,17 +105,6 @@ function parseWorkerAnswer(value: string): WorkerMode {
   throw new Error(`worker must be either 'tirion' or 'api' (got: ${value})`);
 }
 
-function parseYesNo(value: string): boolean {
-  const normalized = value.trim().toLowerCase();
-  if (["y", "yes", "true", "1", "enabled", "on"].includes(normalized)) {
-    return true;
-  }
-  if (["n", "no", "false", "0", "disabled", "off"].includes(normalized)) {
-    return false;
-  }
-  throw new Error(`answer must be y or n (got: ${value})`);
-}
-
 async function promptUntilValid(
   session: PromptSession,
   question: string,
@@ -207,17 +196,6 @@ export async function runInitWizard(
               defaults.worker,
               parseWorkerAnswer,
             );
-      const sonarAnswer =
-        options.sonar !== undefined
-          ? options.sonar
-          : parseYesNo(
-              await promptUntilValid(
-                session,
-                "Enable the optional SonarQube gate (y/n)",
-                defaults.sonar ? "y" : "n",
-                parseYesNo,
-              ),
-            );
       const webhookAnswer =
         options.webhookUrl ?? (await session.prompt(
           "Morning report webhook URL (Discord/Slack, blank to skip)",
@@ -231,7 +209,7 @@ export async function runInitWizard(
         worker: typeof workerAnswer === "string"
           ? parseWorkerAnswer(workerAnswer)
           : workerAnswer,
-        sonar: sonarAnswer === true,
+        sonar: defaults.sonar,
         ...(webhookAnswer.trim().length === 0
           ? {}
           : { webhookUrl: webhookAnswer.trim() }),

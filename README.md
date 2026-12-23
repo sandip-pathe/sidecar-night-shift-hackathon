@@ -12,7 +12,7 @@ Sidecar is the open-source, local-first alternative to hosted AI code-review bot
   <a href="https://www.npmjs.com/package/@sandip-pathe/sidecar"><img alt="npm version" src="https://img.shields.io/npm/v/@sandip-pathe/sidecar?color=0b1220"></a>
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-22c55e">
   <img alt="Node 22+" src="https://img.shields.io/badge/node-22%2B-339933">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-205%20passing-22c55e">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-208%20passing-22c55e">
   <a href="https://sandip-pathe.github.io/sidecar-night-shift-hackathon/"><img alt="Landing page" src="https://img.shields.io/badge/landing-page-38bdf8"></a>
 </p>
 
@@ -80,18 +80,18 @@ export function parse(input) {
 
 ```mermaid
 flowchart LR
-  Scout["Scout<br/>SonarQube Cloud + local scanners"] --> Queue["Prioritized queue"]
+  Scout["Scout<br/>local scanners"] --> Queue["Prioritized queue"]
   Queue --> Mechanic["Mechanic<br/>sidecar/issue-id + headless worker"]
-  Mechanic --> Gatekeeper["Gatekeeper<br/>5 oracles + SonarQube gate"]
+  Mechanic --> Gatekeeper["Gatekeeper<br/>5 deterministic oracles"]
   Gatekeeper -->|pass| Commit["Commit on sidecar/issue-id"]
   Gatekeeper -->|fail| Quarantine["Rollback + quarantine evidence"]
   Commit --> Report["Morning report + optional webhook"]
   Quarantine --> Report
 ```
 
-1. **Scout** queries the target repo's SonarQube Cloud Web API when `SONAR_TOKEN` is configured, runs local lint/typecheck/failing-test/slop scanners, deduplicates findings, and persists a prioritized queue. Without a token it degrades cleanly to local-only scanning.
+1. **Scout** runs local lint/typecheck/failing-test/slop scanners, deduplicates findings, and persists a prioritized queue.
 2. **Mechanic** checks out `sidecar/<issue-id>`, builds a structured issue/file/constraint prompt, and runs the headless coding worker (`tirion --prompt` by default) with a scrubbed environment and timeout.
-3. **Gatekeeper** runs `blast_radius`, `lint`, `typecheck`, `tests` (with a one-shot flake rerun filter), and `slop_detector`, then checks the target repo's SonarQube Cloud Quality Gate. A clean patch is committed on its isolated branch; any failure is rolled back and quarantined with exact evidence. `main` is never touched.
+3. **Gatekeeper** runs `blast_radius`, `lint`, `typecheck`, `tests` (with a one-shot flake rerun filter), and `slop_detector`. A clean patch is committed on its isolated branch; any failure is rolled back and quarantined with exact evidence. `main` is never touched.
 
 The same five oracles also power `sidecar verify`, `review`, and `ci-fix` on any PR or failing CI log.
 
@@ -140,7 +140,7 @@ Every shift writes a self-contained HTML report and Markdown handover ordered fo
 
 1. **Needs You** — branches ready for your review/merge and quarantine decisions waiting on a human.
 2. **Proven Fixes** — issue IDs, branch names, files changed, exact five-oracle verdicts, and PR links.
-3. **Shift at a Glance** — compact metrics plus SonarQube gate status and issue delta.
+3. **Shift at a Glance** — compact metrics plus issue counts.
 4. **Details** (collapsed in HTML, omitted when empty) — rolled-back quarantine autopsy, slop caught before commit, flaky tests observed, and crash/recovery timeline with exact `STOPPED_AT` / `RESUMED_AT` timestamps.
 
 [![Sample Morning Report](docs/assets/morning-report.png)](docs/sample-report.html)
@@ -197,20 +197,17 @@ npx -y @sandip-pathe/sidecar benchmark --live
 <details>
 <summary><strong>Configuration and environment variables</strong></summary>
 
-Copy `.env.example` to `.env` (gitignored). Required for live shifts: one provider key. Optional: SonarQube Cloud and webhooks.
+Copy `.env.example` to `.env` (gitignored). Required for live shifts: one provider key. Optional: webhooks.
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `TIRION_BIN` | Live worker | Tirion binary name or absolute path (default `tirion`) |
 | `OPENAI_API_KEY` / `FIREWORKS_API_KEY` | One provider key | Model credentials for Tirion / API fallback |
-| `SONAR_TOKEN` | Optional | Enables SonarQube Cloud issue + Quality Gate checks on the target repo |
-| `SONAR_PROJECT_KEY` | With `SONAR_TOKEN` | Target repo's SonarQube Cloud project key |
-| `SONAR_ORG` | With `SONAR_TOKEN` | Target repo's SonarQube Cloud organization key |
 | `WEBHOOK_URL` | Optional | Discord or Slack incoming webhook for Morning Report summaries |
 
 Nightly limits resolve **flag > env (`SIDECAR_HOURS`, `SIDECAR_MAX_COST_USD`, `SIDECAR_RESERVE_USD`, `SIDECAR_WORKER`) > `.sidecar/config/shift.md` > default (6h, $5, 20% reserve, tirion)**. `night` and `overnight` print tonight's plan before starting.
 
-`SONAR_TOKEN` / `SONAR_PROJECT_KEY` / `SONAR_ORG` always describe the target repo Sidecar is working on, never Sidecar itself.
+The optional SonarQube adapter is disabled by default. It only runs when a repo explicitly sets `sonar: enabled` in `.sidecar/config/shift.md` and supplies Sonar credentials; SonarQube Cloud is used here only as an external hackathon submission check on `main`.
 
 </details>
 
@@ -237,7 +234,7 @@ Never add @ts-ignore, as any, empty catch blocks, skipped tests,
 or suppression directives to make checks pass.
 ```
 
-`sidecar init` asks for your max nightly window, budget, reserve (USD or a fraction like `0.2`), worker, and optional Sonar/webhook, then persists them to `.sidecar/config/shift.md` alongside `.sidecar/config/{apply,approve,merge,risk}.md`. `--yes` uses defaults (6h, $5, 20% reserve) or explicit flags. It also writes `.github/workflows/sidecar-pr.yml`, appends a `Verify with Sidecar` section to `AGENTS.md`, and never overwrites existing user files.
+`sidecar init` asks for your max nightly window, budget, reserve (USD or a fraction like `0.2`), worker, and optional webhook, then persists them to `.sidecar/config/shift.md` alongside `.sidecar/config/{apply,approve,merge,risk}.md`. `--yes` uses defaults (6h, $5, 20% reserve) or explicit flags. It also writes `.github/workflows/sidecar-pr.yml`, appends a `Verify with Sidecar` section to `AGENTS.md`, and never overwrites existing user files.
 
 </details>
 
@@ -261,7 +258,6 @@ jobs:
       - uses: sandip-pathe/sidecar-night-shift-hackathon@main
         env:
           FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 ```
 
 Add a custom run step with `test-cmd`, `typecheck-cmd`, and `lint-cmd` inputs if your repo does not use `package.json` scripts. The action emits `sidecar/verified`, `sidecar/quarantined`, and `sidecar/policy-blocked` statuses so branch protection can require deterministic verification. Secrets stay in GitHub; the runner verifies only the PR checkout.
@@ -282,12 +278,7 @@ Add a custom run step with `test-cmd`, `typecheck-cmd`, and `lint-cmd` inputs if
   "mcpServers": {
     "sidecar": {
       "command": "npx",
-      "args": ["-y", "@sandip-pathe/sidecar", "mcp"],
-      "env": {
-        "SONAR_TOKEN": "${SONAR_TOKEN}",
-        "SONAR_PROJECT_KEY": "${SONAR_PROJECT_KEY}",
-        "SONAR_ORG": "${SONAR_ORG}"
-      }
+      "args": ["-y", "@sandip-pathe/sidecar", "mcp"]
     }
   }
 }
@@ -338,8 +329,7 @@ The test spawns the real CLI as a child process, kills it hard mid-Mechanic, the
 - **TypeScript/JavaScript-first oracles.** `blast_radius`, `lint`, `typecheck`, and `tests` discover scripts from `package.json`; other languages need `--test-cmd` / `--typecheck-cmd` / `--lint-cmd` overrides. The slop detector also scans Python (`.py`) and Markdown agent-instruction files.
 - **Small benchmark.** 4 fixable issues, 2 traps, 1 live run per arm. `deepseek-v4p1-flash-1017-ultrafast` on Fireworks is fast, not a frontier coder; the verification harness is the differentiator, not raw patch rate.
 - **No auto-merge or auto-push.** Sidecar commits only to isolated `sidecar/<issue-id>` branches. `--open-pr` runs `git push` and `gh pr create`/`pr edit` — human review is always required before merge.
-- **Local Sonar oracle only fetches public issues.** Transitive vulnerability flows are not queried.
-- **No LLM semantic diff oracle.** Slop detection is deterministic AST/regex, intentionally; semantic review stays with the human and optional Sonar gate.
+- **No LLM semantic diff oracle.** Slop detection is deterministic AST/regex, intentionally; semantic review stays with the human.
 - **Node 22+ required.** The package uses built-in `fetch`/`process.loadEnvFile` and ships as ESM.
 
 ## Verification
@@ -348,7 +338,7 @@ The test spawns the real CLI as a child process, kills it hard mid-Mechanic, the
 npm run check   # tsc --noEmit + eslint . + vitest
 ```
 
-Current suite: **37 test files, 205 tests passing** — covering git/commit guardrails, propose/parse loop, all five oracles, slop detector, policy, SonarQube client + quality gate, report models (MD/HTML), run state + crash resume, cli, onboarding, doctor, git init hook/MCP, benchmark, PR/CI fixer, MCP server, and Omega Scout integration.
+Current suite: **37 test files, 208 tests passing** — covering git/commit guardrails, propose/parse loop, all five oracles, slop detector, policy, report models (MD/HTML), run state + crash resume, cli, onboarding, doctor, git init hook/MCP, benchmark, PR/CI fixer, MCP server, and Omega Scout integration.
 
 ## AI tools used
 

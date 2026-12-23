@@ -1411,7 +1411,7 @@
     <div class="ticker">
       <div class="wrap">
         <span><span class="hl">OPEN SOURCE</span> · MIT LICENSE</span>
-        <span class="ticker-mid">5 ORACLES · OMEGA CREW · SONARQUBE GATE · 205 TESTS PASSING</span>
+        <span class="ticker-mid">5 ORACLES · OMEGA CREW · 208 TESTS PASSING</span>
         <span class="ticker-tagline">AI PROPOSES. ORACLES DECIDE.</span>
       </div>
     </div>
@@ -1501,7 +1501,7 @@
 
               <p class="hero-note">
                 Run <code>sidecar night</code> after your session. TypeScript/JavaScript
-                repos, optional SonarQube gate, bring your own Fireworks or Nexus key.
+                repos, bring your own Fireworks or Nexus key.
               </p>
 
               
@@ -1687,12 +1687,12 @@
           </div>
           <p class="section-lede">
             The proposer never gets to judge its own patch. A three-agent Omega
-            crew scouts issues from SonarQube Cloud or local scanners, hands each
-            one to a headless coding worker, and the Gatekeeper applies the edit
-            locally, runs all five gates plus the optional SonarQube Quality
-            Gate, and commits only on isolated sidecar/&lt;issue-id&gt; branches.
-            A failed gate triggers one retry with the exact oracle output; a
-            second failure rolls back and records a quarantine entry.
+            crew scouts issues from local scanners, hands each one to a headless
+            coding worker, and the Gatekeeper applies the edit locally, runs all
+            five deterministic gates, and commits only on isolated
+            sidecar/&lt;issue-id&gt; branches. A failed gate triggers one retry
+            with the exact oracle output; a second failure rolls back and
+            records a quarantine entry.
           </p>
           <div class="gate-grid">
             <article class="gate">
@@ -1864,11 +1864,6 @@
                   <td class="sidecar-cell">Targeted rollback + quarantine</td>
                 </tr>
                 <tr>
-                  <td>SonarQube Cloud issue + Quality Gate</td>
-                  <td class="muted">No</td>
-                  <td class="sidecar-cell">Optional target-repo gate</td>
-                </tr>
-                <tr>
                   <td>Overnight shift with crash resume</td>
                   <td class="muted">No</td>
                   <td class="sidecar-cell">Checkpointed, resumable</td>
@@ -1947,7 +1942,7 @@
                 ><span class="val-pass">PASS</span>
               </div>
               <div class="report-row">
-                <span>Shift at a Glance · SonarQube</span
+                <span>Shift at a Glance · local gates</span
                 ><span class="val-pass">LOCAL</span>
               </div>
               <div class="report-row">

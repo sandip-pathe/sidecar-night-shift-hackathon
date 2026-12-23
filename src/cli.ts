@@ -831,7 +831,6 @@ program
   .option("--max-cost-usd <n>", "max budget in USD for the nightly shift (skips the prompt for this question)")
   .option("--reserve-usd <n>", "reserve for your own session (USD, or fraction like 0.2)")
   .option("--worker <mode>", "coding worker: tirion or api (api is CI/test only)")
-  .option("--sonar", "record the optional SonarQube gate as enabled")
   .option("--webhook <url>", "morning report webhook URL (Discord/Slack)")
   .option("--yes", "non-interactive: use printed defaults (6h, $5, 20% reserve) or explicit flags; never prompts")
   .option("--hook", "install a .git/hooks/pre-push hook that runs `sidecar verify`")
@@ -860,7 +859,6 @@ program
           ? undefined
           : parseShiftNumber(options.reserveUsd, "--reserve-usd", { allowZero: true }),
       worker: parseWorkerMode(options.worker),
-      sonar: options.sonar === true ? true : undefined,
       webhookUrl: options.webhook,
       hook: options.hook === true,
       mcp: options.mcp === true,
