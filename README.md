@@ -338,7 +338,7 @@ The test spawns the real CLI as a child process, kills it hard mid-Mechanic, the
 npm run check   # tsc --noEmit + eslint . + vitest
 ```
 
-Current suite: **37 test files, 208 tests passing** — covering git/commit guardrails, propose/parse loop, all five oracles, slop detector, policy, report models (MD/HTML), run state + crash resume, cli, onboarding, doctor, git init hook/MCP, benchmark, PR/CI fixer, MCP server, and Omega Scout integration.
+Current suite: **39 test files, 227 tests passing** — covering git/commit guardrails, propose/parse loop, all five oracles, slop detector, policy, report models (MD/HTML), run state + crash resume, cli, onboarding, doctor, git init hook/MCP, benchmark, PR/CI fixer, MCP server, and Omega Scout integration.
 
 ## AI tools used
 
