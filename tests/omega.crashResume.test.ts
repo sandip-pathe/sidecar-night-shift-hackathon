@@ -8,6 +8,7 @@ import {
   getRunCheckpointPath,
   loadRunCheckpoint,
 } from "../src/omega/checkpoint.js";
+import { runOvernightShift } from "../src/omega/overnight.js";
 import { resumeOmegaCrewShift } from "../src/omega/orchestrator.js";
 import type { ScoutResult } from "../src/omega/scout.js";
 import type { TirionRunResult } from "../src/types.js";
@@ -305,6 +306,140 @@ describe("pull-the-plug crash and resume", () => {
       expect(html).toContain('data-copy-target="agent-prompt"');
       expect(humanLog).toContain("STOPPED_AT");
       expect(humanLog).toContain("RESUMED_AT");
+    },
+    120_000,
+  );
+
+  it(
+    "auto-resumes a killed overnight cycle on restart with zero duplicate work",
+    async () => {
+      const root = createTempRoot();
+      const repoPath = await createTargetRepo(root);
+      const runsDir = join(root, "runs");
+      const effectsPath = join(root, "effects.log");
+      const fixturePath = join(
+        process.cwd(),
+        "tests",
+        "fixtures",
+        "crashResumeChild.ts",
+      );
+      const runId = "overnight-crash-run";
+      const checkpointPath = getRunCheckpointPath(repoPath, runId);
+      const childStderr: string[] = [];
+      let childExit:
+        | { code: number | null; signal: NodeJS.Signals | null }
+        | undefined;
+      const child = spawn(
+        process.execPath,
+        [
+          "--import",
+          "tsx",
+          fixturePath,
+          repoPath,
+          runsDir,
+          runId,
+          effectsPath,
+        ],
+        {
+          cwd: process.cwd(),
+          env: { ...process.env, SONAR_TOKEN: "" },
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
+      child.stderr?.on("data", (chunk: Buffer | string) => {
+        childStderr.push(String(chunk));
+      });
+      child.once("exit", (code, signal) => {
+        childExit = { code, signal };
+      });
+
+      try {
+        await waitFor(
+          () => {
+            if (childExit !== undefined) {
+              throw new Error(
+                `child exited early code=${childExit.code ?? "null"} signal=${childExit.signal ?? "null"} stderr=${childStderr.join("")}`,
+              );
+            }
+            if (!existsSync(checkpointPath) || !existsSync(effectsPath)) {
+              return false;
+            }
+            const checkpoint = JSON.parse(
+              readFileSync(checkpointPath, "utf8"),
+            ) as { currentStep?: string };
+            return (
+              checkpoint.currentStep === "oracles_verifying" &&
+              readFileSync(effectsPath, "utf8").includes("hang")
+            );
+          },
+          90_000,
+          "the overnight child to reach the post-mechanic checkpoint",
+        );
+      } finally {
+        child.kill("SIGKILL");
+      }
+
+      await new Promise<void>((resolveExit, rejectExit) => {
+        if (child.exitCode !== null) {
+          resolveExit();
+          return;
+        }
+        child.once("exit", () => resolveExit());
+        child.once("error", rejectExit);
+      });
+      expect(loadRunCheckpoint(repoPath, runId)?.status).not.toBe(
+        "completed",
+      );
+
+      const resumeEffects: string[] = [];
+      const result = await runOvernightShift({
+        repoPath,
+        runsDir,
+        hours: 1,
+        intervalMin: 0,
+        maxCycles: 1,
+        maxIssues: 1,
+        sleep: () => Promise.resolve(),
+        worker: "api",
+        scoutHandler: () => {
+          resumeEffects.push("scout");
+          return fixtureScout();
+        },
+        mechanicHandler: () => {
+          resumeEffects.push("mechanic");
+          return fixtureMechanicResult();
+        },
+        typecheckCommand: "node -e \"process.exit(0)\"",
+        lintCommand: "node -e \"process.exit(0)\"",
+        testCommand: "node -e \"process.exit(0)\"",
+      });
+
+      expect(resumeEffects).toEqual([]);
+      expect(result.cyclesRun).toBe(1);
+      expect(result.cycleResults[0]?.processedCount).toBe(1);
+      expect(result.state.fixedBranches).toHaveLength(1);
+      expect(result.state.fixedBranches[0]?.branch).toBe(
+        "sidecar/issue-todo",
+      );
+      expect(await branchExists(repoPath, "sidecar/issue-todo")).toBe(true);
+      expect(await getCurrentBranch(repoPath)).toBe("main");
+      expect(
+        readFileSync(effectsPath, "utf8")
+          .split(/\r?\n/)
+          .filter((line) => line.length > 0),
+      ).toEqual(["scout", "mechanic", "hang"]);
+
+      const checkpoint = loadRunCheckpoint(repoPath, runId);
+      expect(checkpoint?.status).toBe("completed");
+      expect(checkpoint?.crashRecovery).toHaveLength(1);
+      expect(checkpoint?.crashRecovery[0]?.stoppedAt).toBeDefined();
+      expect(checkpoint?.crashRecovery[0]?.resumedAt).toBeDefined();
+      const humanLog = readFileSync(result.logPaths.human, "utf8");
+      expect(humanLog).toContain("OVERNIGHT_RESUMED");
+      expect(humanLog).toContain("RESUMED_AT");
+      const markdown = readFileSync(result.report.markdownPath, "utf8");
+      expect(markdown).toContain("STOPPED_AT");
+      expect(markdown).toContain("RESUMED_AT");
     },
     120_000,
   );

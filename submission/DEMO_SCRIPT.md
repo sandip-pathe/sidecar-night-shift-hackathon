@@ -9,7 +9,7 @@
 - [ ] Tirion building Sidecar (show real Tirion work in the repo)
 - [ ] The Omega crew at work: Scout → Mechanic → Gatekeeper
 - [ ] Five deterministic gates passing on the fixed branch
-- [ ] Pull-the-plug test: kill a run mid-Mechanic, restart with `--resume`, show `STOPPED_AT` / `RESUMED_AT`
+- [ ] Pull-the-plug test: kill the `sidecar night` shift mid-Mechanic, restart it, show `STOPPED_AT` / `RESUMED_AT` and the same run ID
 - [ ] Morning report and 6-hour run log timestamps
 
 ## Assets
@@ -27,7 +27,7 @@
 | 0:00–0:15 | Hook | Terminal at repo root, quick flash of `morning-report.html` | What it does + end artifact |
 | 0:15–0:35 | Built with Tirion | Real Tirion session in the repo; `git log --oneline -5` | Built with Tirion |
 | 0:35–1:15 | Agents at work | `sidecar night` plan + live log (`AGENT_HANDOFF`, `TIRION`, five-oracle verdicts) and a commit on a `sidecar/...` branch | Tirion + Omega crew |
-| 1:15–2:05 | Pull-the-plug test | `sidecar run --max-issues 2`; first issue commits; kill terminal during second; restart with `--resume`; show `STOPPED_AT` / `RESUMED_AT` and same run ID | Required pull-the-plug proof |
+| 1:15–2:05 | Pull-the-plug test | `sidecar night`; first issue commits; kill terminal during second; restart `sidecar night`; show `STOPPED_AT` / `RESUMED_AT`, `overnight_resumed`, and same run ID | Required pull-the-plug proof |
 | 2:05–2:35 | Morning report + 6-hour proof | Report sections and first/last log timestamps >6h apart | Morning report + unattended run |
 | 2:35–2:55 | Close | Repo, README, and 6-hour log links | Clear wrap-up |
 
@@ -75,30 +75,30 @@ Briefly show a commit on a `sidecar/...` branch.
 **On screen:** one continuous take.
 
 ```powershell
-npm.cmd run sidecar -- run --repo . --max-issues 2
+npm.cmd run sidecar -- night --repo . --hours 4 --interval-min 15 --max-issues 2
 ```
 
 Wait for issue 1 to finish and commit. Wait until issue 2 enters Mechanic / `TIRION issue=...` is running. Kill the terminal — close the window or press `Ctrl+C`.
 
-Show the checkpoint file under `.sidecar/state/<runId>.json`.
+Show the incomplete cycle checkpoint under `.sidecar/state/overnight-*-c*.json`.
 
-Then start a new process:
+Then start a new process with the same command:
 
 ```powershell
-npm.cmd run sidecar -- run --repo . --resume
+npm.cmd run sidecar -- night --repo . --hours 4 --interval-min 15 --max-issues 2
 ```
 
 Show the log lines:
 
 ```powershell
-Select-String -Path runs\sidecar-*.log -Pattern "STOPPED_AT|RESUMED_AT"
+Select-String -Path runs\sidecar-*.log -Pattern "STOPPED_AT|RESUMED_AT|overnight_resumed"
 ```
 
-Point at the same run ID and show that issue 1 is not processed again.
+Point at the same run ID and show that issue 1 is not processed again — the interrupted cycle resumed instead of being skipped.
 
 **Say:**
 
-> Here's the crash test. I start a two-issue run. The first issue finishes and commits. While the second is in Mechanic, I kill the terminal — no graceful shutdown. Now a new process starts with `--resume`. It reads the atomic checkpoint, logs `STOPPED_AT` and `RESUMED_AT`, and picks up at the interrupted step. The first issue is not repeated. That's the Omega checkpoint store keeping the run crash-safe.
+> Here's the crash test. I start the unattended night shift. The first issue finishes and commits. While the second is in Mechanic, I kill the terminal — no graceful shutdown. Now the shift starts again. It finds the incomplete overnight checkpoint, logs `STOPPED_AT` and `RESUMED_AT`, and picks up at the interrupted step with the same run ID. The first issue is not repeated, and the interrupted issue is finished — not skipped because its branch already existed. That's the Omega checkpoint store keeping the unattended shift crash-safe.
 
 ### 2:05–2:35 — Morning report + 6-hour proof
 
@@ -136,7 +136,7 @@ Then open `runs/sidecar-<date>.log` or the JSONL and highlight the first `SHIFT_
 - [x] `npm.cmd run sidecar -- run --repo . --dry-run` produces a non-empty queue
 - [ ] 6-hour run uses `--hours 6.5` and enough budget that time, not cost, stops it
 - [ ] `runs/sidecar-<date>.log`, `runs/sidecar-<date>.jsonl`, and `runs/README.md` are committed (note: `runs/*` is gitignored, so force-add or add an exception)
-- [ ] Pull-the-plug test uses `sidecar run --resume` (not `sidecar night`, which starts a new cycle and does not resume a killed cycle)
+- [ ] Pull-the-plug test kills the unattended `sidecar night` shift mid-cycle, restarts it, and shows the same run ID resuming (`night`/`overnight` auto-resumes its incomplete `overnight-*` cycle; `sidecar run --resume` remains the single-run path)
 - [ ] At least one honest quarantine is shown if one happened; do not edit it out
 - [ ] Final video is under 3:00
 - [x] Other AI coding tools used are listed in the README (hackathon rule)

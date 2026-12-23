@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { redactSecrets } from "../redact.js";
+import { listRunCheckpoints } from "./checkpoint.js";
 import {
   deliverMorningReportWebhook,
   writeDualMorningReport,
@@ -10,6 +11,7 @@ import type {
   CrashRecoveryEntry,
   FixedBranch,
   QuarantineEntry,
+  RunCheckpoint,
   RunLogPaths,
   ShiftState,
   SlopIncident,
@@ -77,6 +79,21 @@ function defaultSleep(
 
 function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
+}
+
+// A killed overnight cycle leaves an incomplete `overnight-*` checkpoint.
+// Resume it on the next cycle (or after a restart) so the interrupted issue
+// finishes instead of being skipped because its branch already exists.
+function findResumableOvernightCheckpoint(
+  repoPath: string,
+): RunCheckpoint | null {
+  return (
+    listRunCheckpoints(resolve(repoPath)).find(
+      (checkpoint) =>
+        checkpoint.status !== "completed" &&
+        checkpoint.runId.startsWith("overnight-"),
+    ) ?? null
+  );
 }
 
 function uniqueBy<T>(items: readonly T[], key: (item: T) => string): T[] {
@@ -243,6 +260,7 @@ function toCycleOptions(
   runsDir: string,
   logger: RunLogger,
   clock: () => Date,
+  resume: boolean,
 ): OmegaCrewRunOptions {
   return {
     repoPath: options.repoPath,
@@ -270,7 +288,7 @@ function toCycleOptions(
     sonarClient: options.sonarClient,
     memory: options.memory,
     logger,
-    resume: false,
+    resume,
     now: clock,
     signal: options.signal,
     onGateResult: options.onGateResult,
@@ -331,14 +349,28 @@ export async function runOvernightShift(
     (options.maxCycles === undefined || cyclesRun < options.maxCycles)
   ) {
     cyclesRun += 1;
+    const resumable = findResumableOvernightCheckpoint(options.repoPath);
     const dateStamp = formatLogDate(clock());
-    const shiftId = `overnight-${dateStamp}-${startMs.toString(36)}-c${cyclesRun}`;
+    const shiftId =
+      resumable?.runId ??
+      `overnight-${dateStamp}-${startMs.toString(36)}-c${cyclesRun}`;
+    if (resumable !== null) {
+      logger.info(
+        `RESUMING cycle=${cyclesRun} run=${resumable.runId} step=${resumable.currentStep}`,
+      );
+      logger.event("overnight_resumed", {
+        cycle: cyclesRun,
+        runId: resumable.runId,
+        currentStep: resumable.currentStep,
+      });
+    }
     const cycleOptions = toCycleOptions(
       options,
       shiftId,
       runsDir,
       logger,
       clock,
+      resumable !== null,
     );
     let cycleResult: OmegaCrewRunResult | undefined;
 

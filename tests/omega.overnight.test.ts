@@ -7,6 +7,10 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  createRunCheckpoint,
+  getRunCheckpointPath,
+} from "../src/omega/checkpoint.js";
 import { runOvernightShift } from "../src/omega/overnight.js";
 import { formatLogDate, RunLogger } from "../src/omega/logger.js";
 import type { OmegaCrewRunResult } from "../src/omega/orchestrator.js";
@@ -113,6 +117,90 @@ afterEach(() => {
 });
 
 describe("continuous overnight runner and Morning Report", () => {
+  it("resumes an incomplete overnight checkpoint on restart and starts fresh after it completes", async () => {
+    const root = createTempRoot();
+    const repoPath = join(root, "repo");
+    const runsDir = join(root, "runs");
+    const stateDir = join(repoPath, ".sidecar", "state");
+    mkdirSync(stateDir, { recursive: true });
+    const overnightRunId = "overnight-2026-12-22-abc-c1";
+    const overnightCheckpoint = createRunCheckpoint({
+      runId: overnightRunId,
+      shiftId: overnightRunId,
+      repoPath,
+      workerMode: "tirion",
+      now: "2026-12-22T01:00:00.000Z",
+    });
+    writeFileSync(
+      getRunCheckpointPath(repoPath, overnightRunId),
+      JSON.stringify(overnightCheckpoint),
+      "utf8",
+    );
+    // A newer, unrelated incomplete checkpoint must not be hijacked by night.
+    const manualRunId = "sidecar-manual-run";
+    writeFileSync(
+      getRunCheckpointPath(repoPath, manualRunId),
+      JSON.stringify(
+        createRunCheckpoint({
+          runId: manualRunId,
+          shiftId: manualRunId,
+          repoPath,
+          workerMode: "tirion",
+          now: "2026-12-22T02:00:00.000Z",
+        }),
+      ),
+      "utf8",
+    );
+    const calls: { shiftId: string | undefined; resume: boolean | undefined }[] =
+      [];
+
+    const result = await runOvernightShift({
+      repoPath,
+      runsDir,
+      hours: 1,
+      intervalMin: 0,
+      maxCycles: 2,
+      sleep: noSleep,
+      cycleRunner: async (cycleOptions): Promise<OmegaCrewRunResult> => {
+        calls.push({
+          shiftId: cycleOptions.shiftId,
+          resume: cycleOptions.resume,
+        });
+        if (calls.length === 1) {
+          writeFileSync(
+            getRunCheckpointPath(repoPath, overnightRunId),
+            JSON.stringify({ ...overnightCheckpoint, status: "completed" }),
+            "utf8",
+          );
+        }
+        const state = cycleState(calls.length);
+        return {
+          state,
+          runDir: join(runsDir, cycleOptions.shiftId ?? "cycle"),
+          processedCount: 1,
+          markdownPath: join(runsDir, "cycle-report.md"),
+          htmlPath: join(runsDir, "cycle-report.html"),
+          checkpointPath: join(root, "cycle-checkpoint.json"),
+          logPaths: cycleOptions.logger?.paths ?? { human: "", jsonl: "" },
+        };
+      },
+    });
+
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toEqual({ shiftId: overnightRunId, resume: true });
+    expect(calls[1]?.resume).toBe(false);
+    expect(calls[1]?.shiftId).not.toBe(overnightRunId);
+    expect(calls[1]?.shiftId).toMatch(/^overnight-/);
+    expect(readFileSync(result.logPaths.human, "utf8")).toContain(
+      "OVERNIGHT_RESUMED",
+    );
+    expect(
+      JSON.parse(
+        readFileSync(getRunCheckpointPath(repoPath, manualRunId), "utf8"),
+      ) as { status: string },
+    ).toMatchObject({ status: "running" });
+  });
+
   it("runs cycles, writes human + JSONL logs in runs/, and generates upgraded reports", async () => {
     const root = createTempRoot();
     const runsDir = join(root, "runs");
