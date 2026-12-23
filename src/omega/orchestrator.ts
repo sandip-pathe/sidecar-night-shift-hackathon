@@ -8,6 +8,7 @@ import {
   branchExists,
   commitAll,
   createBranchIsolation,
+  getAttemptBranchName,
   getCurrentBranch,
   getDiffStats,
   resetAttemptToBase,
@@ -62,6 +63,7 @@ import type {
   FixedBranch,
   GateName,
   IssueItem,
+  MemoryLesson,
   OracleResult,
   QuarantineEntry,
   RunCheckpoint,
@@ -94,6 +96,7 @@ import type { GatekeeperOracleOptions } from "./gatekeeper.js";
 import { RunLogger } from "./logger.js";
 import {
   SIDECAR_MEMORY_DIR,
+  SIDECAR_MEMORY_FILE,
   SidecarOmegaMemory,
 } from "./memory.js";
 import { runScout } from "./scout.js";
@@ -532,7 +535,7 @@ function reconcileStateFromCheckpoint(
 }
 
 function buildNeedsYou(state: ShiftState): string[] {
-  const items: string[] = [];
+  const items: string[] = [...(state.needsYou ?? [])];
 
   for (const fixed of state.fixedBranches) {
     items.push(
@@ -784,6 +787,7 @@ async function runApiMechanicFallback(input: {
   prompt: string;
   repoPath: string;
   snapshot: GitAttemptSnapshot;
+  memoryLessons: readonly MemoryLesson[];
   onUsage: (result: ProposerResult) => void;
 }): Promise<{ stdout: string; stderr: string; exitCode: number; durationMs: number }> {
   const proposer =
@@ -798,7 +802,7 @@ async function runApiMechanicFallback(input: {
     issue: input.issue,
     repoPath: input.repoPath,
     attempt: 1,
-    memoryLessons: [],
+    memoryLessons: [...input.memoryLessons],
     context,
   });
   applyPatchEdits(input.repoPath, proposerResult.proposal.edits);
@@ -886,9 +890,31 @@ async function runMechanicStep(input: {
     now: nowIso(options),
   });
 
+  let recalledLessons: MemoryLesson[] = [];
+  try {
+    recalledLessons = await checkpointStore.memory.recallLessons(issue);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logger.warn(`Memory recall unavailable for ${issue.id}: ${message}`);
+  }
+  if (recalledLessons.length > 0) {
+    state = {
+      ...state,
+      totals: {
+        ...state.totals,
+        memoryHits: state.totals.memoryHits + recalledLessons.length,
+      },
+    };
+    input.onState(state);
+    logger.info(
+      `MEMORY_RECALLED issue=${issue.id} lessons=${recalledLessons.length}`,
+    );
+  }
+
   const prompt = buildTirionPrompt({
     issue,
     repoPath,
+    memoryLessons: recalledLessons,
     maxFilesChanged: Number.parseInt(
       process.env.SIDECAR_MAX_FILES_CHANGED ?? "",
       10,
@@ -926,6 +952,7 @@ async function runMechanicStep(input: {
                   prompt: fallbackInput.prompt,
                   repoPath: fallbackInput.repoPath,
                   snapshot,
+                  memoryLessons: recalledLessons,
                   onUsage: (usageResult) => {
                     apiUsage = usageResult;
                   },
@@ -995,6 +1022,36 @@ async function runMechanicStep(input: {
   };
 }
 
+async function recordFailureLesson(input: {
+  checkpoint: RunCheckpoint;
+  checkpointStore: CheckpointStore;
+  issue: IssueItem;
+  reason: string;
+  suffix: string;
+  logger: RunLogger;
+}): Promise<void> {
+  const { issue } = input;
+  try {
+    await input.checkpointStore.memory.recordLesson({
+      runId: input.checkpoint.runId,
+      issueId: issue.id,
+      lesson: {
+        id: `${issue.id}-${input.suffix}`,
+        scope: issue.filePath,
+        lesson: input.reason,
+        hits: 0,
+        filePath: issue.filePath,
+        ...(issue.symbol === undefined ? {} : { symbol: issue.symbol }),
+      },
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    input.logger.warn(
+      `Failed to record memory lesson for ${issue.id}: ${message}`,
+    );
+  }
+}
+
 async function quarantineMechanicFailure(input: {
   repoPath: string;
   issue: IssueItem;
@@ -1041,6 +1098,14 @@ async function quarantineMechanicFailure(input: {
     { status: "quarantined", quarantine: entry },
     now,
   );
+  await recordFailureLesson({
+    checkpoint,
+    checkpointStore,
+    issue,
+    reason,
+    suffix: "mechanic-final",
+    logger,
+  });
   checkpoint = await checkpointStore.recordStep(checkpoint, {
     step: "quarantined",
     status: "completed",
@@ -1419,6 +1484,14 @@ async function quarantineGatekeeperIssue(
     { status: "quarantined", quarantine: entry },
     now,
   );
+  await recordFailureLesson({
+    checkpoint,
+    checkpointStore,
+    issue,
+    reason,
+    suffix: "gatekeeper-final",
+    logger,
+  });
   checkpoint = await checkpointStore.recordStep(checkpoint, {
     step: "quarantined",
     status: "completed",
@@ -1643,6 +1716,34 @@ async function processIssueWithCrew(input: {
   return { checkpoint, state };
 }
 
+async function excludeBranchBackedIssues(
+  repoPath: string,
+  issues: readonly IssueItem[],
+  checkpoint: RunCheckpoint,
+): Promise<{ queue: IssueItem[]; skipped: IssueItem[] }> {
+  // A sidecar/<issueId> branch left by an earlier run or overnight cycle is a
+  // finished attempt waiting for review, not a collision. Skip it instead of
+  // failing createBranchIsolation, and surface it in Needs You. Issues that
+  // already have progress in this checkpoint keep their resume path.
+  const existing = new Set<string>();
+
+  await Promise.all(
+    issues.map(async (issue) => {
+      if (getIssueProgress(checkpoint, issue.id) !== undefined) {
+        return;
+      }
+      if (await branchExists(repoPath, getAttemptBranchName(issue.id))) {
+        existing.add(issue.id);
+      }
+    }),
+  );
+
+  return {
+    queue: issues.filter((issue) => !existing.has(issue.id)),
+    skipped: issues.filter((issue) => existing.has(issue.id)),
+  };
+}
+
 async function runScoutStep(input: {
   repoPath: string;
   checkpoint: RunCheckpoint;
@@ -1689,7 +1790,13 @@ async function runScoutStep(input: {
     throw new Error("Scout agent did not produce a chore queue");
   }
 
-  const filteredQueue = filterIssuesForRun(scoutResult.queue, options);
+  const filteredIssues = filterIssuesForRun(scoutResult.queue, options);
+  const branchBacked = await excludeBranchBackedIssues(
+    repoPath,
+    filteredIssues,
+    checkpoint,
+  );
+  const filteredQueue = branchBacked.queue;
   const baselineCount =
     scoutResult.baseline.failingTests.length +
     scoutResult.baseline.slopFingerprints.length +
@@ -1706,6 +1813,9 @@ async function runScoutStep(input: {
     (checkpoint.workerMode === "api"
       ? resolveModelForTask("patch_generation").modelId
       : undefined);
+  const skippedBranches = branchBacked.skipped.map((issue) =>
+    getAttemptBranchName(issue.id),
+  );
   let state = stateFromCheckpoint(
     checkpoint,
     repoPath,
@@ -1713,21 +1823,37 @@ async function runScoutStep(input: {
     scoutResult.baseline,
     modelForState,
   );
+  if (skippedBranches.length > 0) {
+    state = {
+      ...state,
+      needsYou: uniqueStrings([
+        ...(state.needsYou ?? []),
+        ...skippedBranches.map(
+          (branch) =>
+            `Ready for your review/merge: ${branch} from an earlier run`,
+        ),
+      ]),
+    };
+  }
   state = saveLegacyShiftState(runDir, state);
   const nextStep: StepName =
     filteredQueue.length === 0 ? "reported" : "branch_ready";
   const sonarSummary = scoutResult.sonar.configured
     ? ` sonar=${scoutResult.sonarIssueCount} sonarGate=${scoutResult.sonar.status}`
     : "";
+  const existingSummary =
+    skippedBranches.length > 0
+      ? ` existingBranches=${skippedBranches.length}`
+      : "";
   checkpoint = await checkpointStore.recordStep(checkpoint, {
     step: "scouted",
     status: "completed",
     nextStep,
-    evidence: `local=${scoutResult.localIssueCount}${sonarSummary} queued=${filteredQueue.length}`,
+    evidence: `local=${scoutResult.localIssueCount}${sonarSummary} queued=${filteredQueue.length}${existingSummary}`,
     now: nowIso(options),
   });
   logger.info(
-    `SCOUTED local=${scoutResult.localIssueCount}${sonarSummary} queued=${filteredQueue.length}`,
+    `SCOUTED local=${scoutResult.localIssueCount}${sonarSummary} queued=${filteredQueue.length}${existingSummary}`,
   );
   logger.sonarGate(scoutResult.sonar);
   await options.onStepTransition?.(checkpoint, nextStep);
@@ -1948,7 +2074,7 @@ async function resumeOmegaCrewShiftUnlocked(
   const memory =
     options.memory ??
     new SidecarOmegaMemory(
-      join(repoPath, SIDECAR_MEMORY_DIR, `${initialCheckpoint.runId}.json`),
+      join(repoPath, SIDECAR_MEMORY_DIR, SIDECAR_MEMORY_FILE),
     );
   const checkpointStore = new CheckpointStore({
     repoPath,
@@ -2108,7 +2234,7 @@ async function runOmegaCrewShiftUnlocked(
   const memory =
     options.memory ??
     new SidecarOmegaMemory(
-      join(repoPath, SIDECAR_MEMORY_DIR, `${runId}.json`),
+      join(repoPath, SIDECAR_MEMORY_DIR, SIDECAR_MEMORY_FILE),
     );
   const checkpointStore = new CheckpointStore({ repoPath, runId, memory });
   let checkpoint = createRunCheckpoint({

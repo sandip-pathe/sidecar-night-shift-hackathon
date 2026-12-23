@@ -5,7 +5,7 @@ import {
   deliverMorningReportWebhook,
   writeDualMorningReport,
 } from "../report/index.js";
-import { createInitialShiftState } from "../state.js";
+import { createInitialShiftState, saveCheckpoint } from "../state.js";
 import type {
   CrashRecoveryEntry,
   FixedBranch,
@@ -391,6 +391,9 @@ export async function runOvernightShift(
   const endMs = clock().getTime();
   const overnightDir = join(runsDir, `overnight-${endMs}`);
   mkdirSync(overnightDir, { recursive: true });
+  // Persist the aggregate state so `sidecar report` (no --shift) resolves to
+  // the overnight summary, not the last single cycle.
+  saveCheckpoint(overnightDir, aggregate);
   const report = writeDualMorningReport(overnightDir, aggregate);
   const latestReport = writeDualMorningReport(runsDir, aggregate);
   const webhook = await deliverMorningReportWebhook({

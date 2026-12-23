@@ -1,9 +1,16 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runOvernightShift } from "../src/omega/overnight.js";
 import { formatLogDate } from "../src/omega/logger.js";
 import type { OmegaCrewRunResult } from "../src/omega/orchestrator.js";
+import { findLatestShiftDir } from "../src/report/index.js";
 import {
   buildMorningReportSummary,
   buildWebhookPayload,
@@ -18,6 +25,10 @@ import type {
 import { cleanupTempDir, createTempDir } from "./helpers.js";
 
 const temporaryDirs: string[] = [];
+
+function noSleep(): Promise<void> {
+  return Promise.resolve();
+}
 
 function createTempRoot(): string {
   const root = createTempDir("sidecar-overnight-");
@@ -112,11 +123,17 @@ describe("continuous overnight runner and Morning Report", () => {
       hours: 1,
       intervalMin: 0,
       maxCycles: 2,
-      sleep: async () => undefined,
+      sleep: noSleep,
       cycleRunner: async (cycleOptions): Promise<OmegaCrewRunResult> => {
         const cycleNumber = cycleShifts.length + 1;
         cycleShifts.push(cycleOptions.shiftId ?? "unknown");
         const state = cycleState(cycleNumber);
+        const cycleDir = join(runsDir, cycleOptions.shiftId ?? "cycle");
+        mkdirSync(cycleDir, { recursive: true });
+        const cycleStatePath = join(cycleDir, "state.json");
+        writeFileSync(cycleStatePath, "{}", "utf8");
+        const past = new Date(Date.now() - 60_000);
+        utimesSync(cycleStatePath, past, past);
         cycleOptions.logger?.handoffChain("issue-1");
         cycleOptions.logger?.tirionExecution("issue-1", tirionResult);
         if (state.sonar !== undefined) {
@@ -169,6 +186,10 @@ describe("continuous overnight runner and Morning Report", () => {
     expect(existsSync(result.report.htmlPath)).toBe(true);
     expect(existsSync(result.latestReport.markdownPath)).toBe(true);
     expect(existsSync(result.latestReport.htmlPath)).toBe(true);
+    expect(existsSync(join(dirname(result.report.markdownPath), "state.json"))).toBe(
+      true,
+    );
+    expect(findLatestShiftDir(runsDir)).toBe(dirname(result.report.markdownPath));
     const markdown = readFileSync(result.report.markdownPath, "utf8");
     const html = readFileSync(result.report.htmlPath, "utf8");
     expect(markdown).toContain("Cycles run: **2**");
@@ -184,6 +205,43 @@ describe("continuous overnight runner and Morning Report", () => {
     expect(html).not.toContain("<script");
     expect(html).not.toContain("http://");
     expect(html).not.toContain("https://");
+  });
+
+  it("forwards live oracle gate results to overnight cycles", async () => {
+    const root = createTempRoot();
+    const runsDir = join(root, "runs");
+    const seen: Array<[string, string]> = [];
+
+    await runOvernightShift({
+      repoPath: "D:/target",
+      runsDir,
+      hours: 1,
+      intervalMin: 0,
+      maxCycles: 1,
+      sleep: noSleep,
+      onGateResult: (issueId, result) => {
+        seen.push([issueId, result.gate]);
+      },
+      cycleRunner: async (cycleOptions): Promise<OmegaCrewRunResult> => {
+        expect(cycleOptions.onGateResult).toBeTypeOf("function");
+        cycleOptions.onGateResult?.("issue-1", passedOracle);
+        const state = cycleState(1);
+        return {
+          state,
+          runDir: join(runsDir, cycleOptions.shiftId ?? "cycle"),
+          processedCount: 1,
+          markdownPath: join(runsDir, "cycle-report.md"),
+          htmlPath: join(runsDir, "cycle-report.html"),
+          checkpointPath: join(root, "cycle-checkpoint.json"),
+          logPaths: cycleOptions.logger?.paths ?? {
+            human: "",
+            jsonl: "",
+          },
+        };
+      },
+    });
+
+    expect(seen).toEqual([["issue-1", "slop_detector"]]);
   });
 });
 

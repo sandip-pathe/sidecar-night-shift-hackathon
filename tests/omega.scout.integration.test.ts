@@ -244,7 +244,7 @@ describe("Scout agent and Omega crew integration", () => {
     expect(result.state.sonar?.configured).toBe(false);
     expect(result.state.sonar?.status).toBe("NOT_CONFIGURED");
     expect(existsSync(getRunCheckpointPath(repoPath, "crew-e2e"))).toBe(true);
-    expect(existsSync(join(repoPath, ".sidecar", "memory", "crew-e2e.json"))).toBe(
+    expect(existsSync(join(repoPath, ".sidecar", "memory", "sidecar.json"))).toBe(
       true,
     );
     const checkpoint = JSON.parse(

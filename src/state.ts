@@ -335,6 +335,45 @@ export function readEvents(runDir: string): ShiftEvent[] {
     .map((line) => ShiftEventSchema.parse(JSON.parse(line) as unknown));
 }
 
+// Shared scoping rules so the legacy per-shift memory and the cross-run
+// Omega memory recall the same lessons for the same issue.
+export function lessonMatchesIssue(
+  lesson: MemoryLesson,
+  issue: IssueItem,
+): boolean {
+  const scope = lesson.scope.toLowerCase();
+  const filePath = issue.filePath.toLowerCase();
+  const ruleId = issue.ruleId.toLowerCase();
+  const category = issue.category.toLowerCase();
+  const lessonFilePath = lesson.filePath?.toLowerCase();
+  const issueSymbol = issue.symbol?.toLowerCase();
+  const lessonSymbol = lesson.symbol?.toLowerCase();
+
+  if (
+    lessonFilePath !== undefined &&
+    filePath !== lessonFilePath &&
+    !filePath.startsWith(`${lessonFilePath}/`)
+  ) {
+    return false;
+  }
+
+  if (
+    lessonSymbol !== undefined &&
+    (issueSymbol === undefined || issueSymbol !== lessonSymbol)
+  ) {
+    return false;
+  }
+
+  return (
+    scope === "*" ||
+    scope === category ||
+    scope === ruleId ||
+    filePath === scope ||
+    filePath.startsWith(`${scope}/`) ||
+    filePath.includes(scope)
+  );
+}
+
 export class FileShiftMemory implements ShiftMemory {
   public readonly filePath: string;
 
@@ -352,39 +391,7 @@ export class FileShiftMemory implements ShiftMemory {
   }
 
   public recall(issue: IssueItem): MemoryLesson[] {
-    return this.load().filter((lesson) => {
-      const scope = lesson.scope.toLowerCase();
-      const filePath = issue.filePath.toLowerCase();
-      const ruleId = issue.ruleId.toLowerCase();
-      const category = issue.category.toLowerCase();
-      const lessonFilePath = lesson.filePath?.toLowerCase();
-      const issueSymbol = issue.symbol?.toLowerCase();
-      const lessonSymbol = lesson.symbol?.toLowerCase();
-
-      if (
-        lessonFilePath !== undefined &&
-        filePath !== lessonFilePath &&
-        !filePath.startsWith(`${lessonFilePath}/`)
-      ) {
-        return false;
-      }
-
-      if (
-        lessonSymbol !== undefined &&
-        (issueSymbol === undefined || issueSymbol !== lessonSymbol)
-      ) {
-        return false;
-      }
-
-      return (
-        scope === "*" ||
-        scope === category ||
-        scope === ruleId ||
-        filePath === scope ||
-        filePath.startsWith(`${scope}/`) ||
-        filePath.includes(scope)
-      );
-    });
+    return this.load().filter((lesson) => lessonMatchesIssue(lesson, issue));
   }
 
   public record(lesson: MemoryLesson): MemoryLesson[] {

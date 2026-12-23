@@ -494,6 +494,7 @@ async function executeOvernightShift(
     lintCommand: options.lintCmd,
     openPr: options.openPr === true,
     prBaseBranch: options.prBase,
+    onGateResult: options.json === true ? undefined : printGateResult,
   });
 
   if (options.json === true) {

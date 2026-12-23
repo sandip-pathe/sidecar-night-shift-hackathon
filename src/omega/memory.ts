@@ -14,10 +14,14 @@ import type {
   MemorySnapshotBundle,
 } from "@future-agi/omega-memory";
 import { redactValue } from "../redact.js";
-import { writeJsonAtomic } from "../state.js";
+import { lessonMatchesIssue, writeJsonAtomic } from "../state.js";
+import {
+  MemoryLessonSchema,
+} from "../types.js";
 import type {
   CrashRecoveryEntry,
   IssueItem,
+  MemoryLesson,
   SonarQualityGate,
   StepName,
   StepStatus,
@@ -25,6 +29,11 @@ import type {
 } from "../types.js";
 
 export const SIDECAR_MEMORY_DIR = ".sidecar/memory";
+
+// One repo-wide Omega memory file so lessons learned in earlier runs, cycles,
+// or overnight shifts are recalled by later ones. Run records stay separated
+// by their runId tag; only lessons are cross-run.
+export const SIDECAR_MEMORY_FILE = "sidecar.json";
 
 function toJsonObject(value: Record<string, unknown>): JsonObject {
   return JSON.parse(
@@ -61,6 +70,23 @@ export interface SummaryMemoryRecordInput {
   quarantinedCount: number;
   sonar: SonarQualityGate | undefined;
   tirionExecutions: readonly TirionRunResult[];
+}
+
+export interface LessonMemoryRecordInput {
+  runId: string;
+  issueId: string;
+  lesson: MemoryLesson;
+}
+
+function parseLessonContent(content: string): MemoryLesson | undefined {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(content) as unknown;
+  } catch {
+    return undefined;
+  }
+  const parsed = MemoryLessonSchema.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
 }
 
 export class SidecarOmegaMemory {
@@ -181,6 +207,44 @@ export class SidecarOmegaMemory {
       tags: [runId],
       limit,
     });
+  }
+
+  public async recordLesson(
+    input: LessonMemoryRecordInput,
+  ): Promise<MemoryRecord> {
+    const lesson = MemoryLessonSchema.parse(input.lesson);
+    return this.put({
+      kind: "semantic",
+      content: serializeContent(lesson),
+      tags: ["sidecar", "lesson", input.runId, input.issueId],
+      metadata: toJsonObject({
+        runId: input.runId,
+        issueId: input.issueId,
+        lessonId: lesson.id,
+      }),
+    });
+  }
+
+  public async recallLessons(
+    issue: IssueItem,
+    limit = 10,
+  ): Promise<MemoryLesson[]> {
+    await this.ensureReady();
+    const records = await this.store.list("global");
+    const lessons: MemoryLesson[] = [];
+
+    for (const record of records) {
+      if (!record.tags.includes("lesson")) {
+        continue;
+      }
+      // A malformed or legacy record must never break a shift.
+      const lesson = parseLessonContent(record.content);
+      if (lesson !== undefined && lessonMatchesIssue(lesson, issue)) {
+        lessons.push(lesson);
+      }
+    }
+
+    return lessons.slice(0, limit);
   }
 
   public async list(): Promise<readonly MemoryRecord[]> {
