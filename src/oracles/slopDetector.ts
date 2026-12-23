@@ -18,6 +18,7 @@ const IGNORED_DIRECTORIES = new Set([
   "dist",
   "coverage",
   "runs",
+  "benchmarks",
 ]);
 const IGNORED_RELATIVE_PREFIXES = ["benchmarks/fixtures"];
 const TEST_FILE_PATTERN = /\.(?:test|spec)\.(?:ts|tsx|js|mjs|cjs)$/;

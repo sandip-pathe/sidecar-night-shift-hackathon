@@ -113,4 +113,37 @@ describe("scanner", () => {
     expect(allIssues[0]?.fingerprint).toBeDefined();
     expect(boundedIssues).toHaveLength(1);
   });
+
+  it("excludes benchmark harness and test fixture placeholder noise from the local queue", async () => {
+    const repoPath = createRepo({
+      "package.json": JSON.stringify({
+        private: true,
+        scripts: {
+          typecheck: "node -e \"process.exit(0)\"",
+          lint: "node -e \"process.exit(0)\"",
+          test: "node -e \"process.exit(0)\"",
+        },
+      }),
+      "src/real.ts":
+        "export function add(a: number, b: number) { return a + b; }\n",
+      "tests/real.test.ts": [
+        "import { add } from \"../src/real.js\";",
+        "add(1, 2);",
+      ].join("\n"),
+      "tests/helper.test.ts": "export function stub() { return null; }\n",
+      "tests/fixtures/child.ts":
+        "export function placeholder() { return null; }\n",
+      "benchmarks/mira.ts":
+        "export function harness() { try {} catch {} }\n",
+    });
+
+    const issues = await scanRepository({
+      repoPath,
+      typecheckCommand: "node -e \"process.exit(0)\"",
+      lintCommand: "node -e \"process.exit(0)\"",
+      testCommand: "node -e \"process.exit(0)\"",
+    });
+
+    expect(issues).toEqual([]);
+  });
 });

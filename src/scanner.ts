@@ -226,6 +226,20 @@ function diagnosticToIssue(
   };
 }
 
+function isQueueNoiseSlopFinding(finding: SlopFinding): boolean {
+  const normalized = finding.filePath.replace(/\\/g, "/");
+  if (
+    normalized.startsWith("benchmarks/") ||
+    normalized.startsWith("tests/fixtures/")
+  ) {
+    return true;
+  }
+  return (
+    finding.ruleId === "placeholder_return" &&
+    /(?:^|\/)(?:tests?|__tests__)\//.test(normalized)
+  );
+}
+
 function groupSlopFindingsByFileAndRule(
   findings: readonly SlopFinding[],
 ): IssueItem[] {
@@ -243,6 +257,9 @@ function groupSlopFindingsByFileAndRule(
   >();
 
   for (const finding of findings) {
+    if (isQueueNoiseSlopFinding(finding)) {
+      continue;
+    }
     const key = `${finding.filePath}:${finding.ruleId}`;
     const group = groups.get(key);
 

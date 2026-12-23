@@ -247,6 +247,8 @@ describe("slopDetector", () => {
     const repoPath = createRepo({
       "benchmarks/fixtures/sample-app/src/trap.ts":
         "// TODO: intentional fixture trap\n",
+      "benchmarks/mira.ts":
+        "export function harness() { try {} catch {} }\n",
       "src/app.ts":
         "export function add(a: number, b: number) { return a + b; }\n",
       "tests/app.test.ts":
@@ -256,9 +258,7 @@ describe("slopDetector", () => {
     const findings = collectSlopFindings(repoPath);
 
     expect(
-      findings.some((finding) =>
-        finding.filePath.startsWith("benchmarks/fixtures/"),
-      ),
+      findings.some((finding) => finding.filePath.startsWith("benchmarks/")),
     ).toBe(false);
   });
 
