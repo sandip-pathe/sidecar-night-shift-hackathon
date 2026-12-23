@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { ShiftState } from "../types.js";
 
@@ -176,11 +177,16 @@ export function formatDuration(milliseconds: number): string {
     : `${hours}h ${remainingMinutes}m`;
 }
 
+function trimTrailing(value: string, characters: string): string {
+  let end = value.length;
+  while (end > 0 && characters.includes(value.charAt(end - 1))) {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
+
 function parseRemoteRepoName(remote: string): string | undefined {
-  const trimmed = remote
-    .trim()
-    .replace(/\/+$/, "")
-    .replace(/\.git$/i, "");
+  const trimmed = trimTrailing(remote.trim(), "/").replace(/\.git$/i, "");
 
   if (trimmed.length === 0) {
     return undefined;
@@ -198,13 +204,34 @@ function parseRemoteRepoName(remote: string): string | undefined {
   return segments[0];
 }
 
+function resolveGitExecutable(): string {
+  const candidates =
+    process.platform === "win32"
+      ? [
+          "C:\\Program Files\\Git\\cmd\\git.exe",
+          "C:\\Program Files\\Git\\bin\\git.exe",
+          "C:\\Program Files (x86)\\Git\\cmd\\git.exe",
+          "C:\\Program Files (x86)\\Git\\bin\\git.exe",
+        ]
+      : ["/usr/bin/git", "/usr/local/bin/git", "/bin/git"];
+  const executable = candidates.find((candidate) => existsSync(candidate));
+  if (executable === undefined) {
+    throw new Error("git executable not found in a fixed install path");
+  }
+  return executable;
+}
+
 function readOriginRemote(repoPath: string): string | undefined {
   try {
-    return execFileSync("git", ["-C", repoPath, "remote", "get-url", "origin"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      windowsHide: true,
-    }).trim();
+    return execFileSync(
+      resolveGitExecutable(),
+      ["-C", repoPath, "remote", "get-url", "origin"],
+      {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        windowsHide: true,
+      },
+    ).trim();
   } catch {
     return undefined;
   }
@@ -218,7 +245,7 @@ export function resolveRepoDisplayName(repoPath: string): string {
     return parsed;
   }
 
-  const trimmedPath = repoPath.replace(/[\\/]+$/, "");
+  const trimmedPath = trimTrailing(repoPath, "\\/");
   return basename(trimmedPath) || repoPath;
 }
 
