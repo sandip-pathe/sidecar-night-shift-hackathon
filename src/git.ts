@@ -409,12 +409,12 @@ export async function commitAll(
   // .gitignore predates `sidecar init`. `git add` respects .gitignore, and the
   // cached remove drops anything it staged for the runtime directories.
   await runGit(repoPath, ["add", "--all"]);
+  // Unstage runtime paths without removing tracked repo files such as
+  // runs/.gitkeep or runs/README.md from the commit/index.
   await runGit(repoPath, [
-    "rm",
-    "--cached",
-    "-r",
+    "reset",
     "-q",
-    "--ignore-unmatch",
+    "--",
     "runs",
     ".sidecar/state",
     ".sidecar/memory",

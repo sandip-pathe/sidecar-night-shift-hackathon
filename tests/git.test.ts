@@ -94,6 +94,35 @@ describe("git isolation and rollback", () => {
     expect(snapshot.baseCommit).not.toBe("");
   });
 
+  it("keeps tracked runs files when committing a fix and switches back to main", async () => {
+    const repoPath = await createGitRepo();
+    writeRepoFile(repoPath, "runs/.gitkeep", "");
+    writeRepoFile(repoPath, "runs/README.md", "# Runs\n");
+    await execa("git", ["add", "runs"], { cwd: repoPath });
+    await execa("git", ["commit", "-m", "track runs docs"], {
+      cwd: repoPath,
+    });
+    const snapshot = await createBranchIsolation(repoPath, "issue-runs-docs");
+    writeRepoFile(repoPath, "runs/sidecar-2026-12-22.log", "log\n");
+    writeRepoFile(repoPath, "src/a.ts", "export const a = 2;\n");
+
+    const { commitAll, switchBranch } = await import("../src/git.js");
+    await commitAll(repoPath, "fix: change a");
+    const committed = await execa(
+      "git",
+      ["show", "--name-only", "--pretty=format:", "HEAD"],
+      { cwd: repoPath },
+    );
+
+    expect(committed.stdout).toContain("src/a.ts");
+    expect(committed.stdout).not.toContain("runs/");
+    expect(existsSync(join(repoPath, "runs/.gitkeep"))).toBe(true);
+    expect(existsSync(join(repoPath, "runs/README.md"))).toBe(true);
+
+    await switchBranch(repoPath, snapshot.baseBranch);
+    expect(await getCurrentBranch(repoPath)).toBe("main");
+  });
+
   it("isolates on sidecar/<issue-id>, reports diff stats, and safely rolls back", async () => {
     const repoPath = await createGitRepo();
     const snapshot = await createBranchIsolation(repoPath, "issue-1");
