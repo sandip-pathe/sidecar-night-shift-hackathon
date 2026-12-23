@@ -67,13 +67,25 @@ export function findLatestShiftDir(runsDir: string): string | null {
   return latest?.dir ?? null;
 }
 
+function reportOpenCommand(
+  htmlPath: string,
+): { command: string; args: string[] } {
+  if (process.platform === "win32") {
+    const command =
+      process.env.ComSpec ?? join("C:\\Windows", "System32", "cmd.exe");
+    return { command, args: ["/c", "start", "", htmlPath] };
+  }
+
+  if (process.platform === "darwin") {
+    return { command: "/usr/bin/open", args: [htmlPath] };
+  }
+
+  return { command: "/usr/bin/xdg-open", args: [htmlPath] };
+}
+
 export function openReportInBrowser(htmlPath: string): boolean {
-  const result =
-    process.platform === "win32"
-      ? spawnSync("cmd", ["/c", "start", "", htmlPath], { stdio: "ignore" })
-      : process.platform === "darwin"
-        ? spawnSync("open", [htmlPath], { stdio: "ignore" })
-        : spawnSync("xdg-open", [htmlPath], { stdio: "ignore" });
+  const { command, args } = reportOpenCommand(htmlPath);
+  const result = spawnSync(command, args, { stdio: "ignore" });
 
   return result.status === 0;
 }

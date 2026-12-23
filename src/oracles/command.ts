@@ -167,8 +167,14 @@ export function killProcessTree(pid: number): void {
   }
   if (process.platform === "win32") {
     // Vitest workers and npm.cmd shims can outlive the parent on Windows;
-    // taskkill /T terminates the full child tree.
-    spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], {
+    // taskkill /T terminates the full child tree. Resolve it from SystemRoot
+    // instead of searching PATH (Sonar S4036).
+    const taskkill = join(
+      process.env.SystemRoot ?? "C:\\Windows",
+      "System32",
+      "taskkill.exe",
+    );
+    spawnSync(taskkill, ["/pid", String(pid), "/T", "/F"], {
       stdio: "ignore",
       windowsHide: true,
     });

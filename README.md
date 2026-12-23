@@ -328,7 +328,7 @@ The test spawns the real CLI as a child process, kills it hard mid-Mechanic, the
 - [`docs/slop-detector-spec.md`](docs/slop-detector-spec.md) — slop rules spec
 - [`docs/founder-truth-report-spec.md`](docs/founder-truth-report-spec.md) — Morning Report spec
 - [`docs/mcp.md`](docs/mcp.md) — MCP tool reference
-- [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) — demo walkthrough
+- [`submission/DEMO_SCRIPT.md`](submission/DEMO_SCRIPT.md) — demo walkthrough
 - [Live landing page](https://sandip-pathe.github.io/sidecar-night-shift-hackathon/)
 
 </details>

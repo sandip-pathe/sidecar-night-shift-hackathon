@@ -201,7 +201,7 @@ async function checkTask(
     case "edge_case":
       return (
         (await runCommandPass(repoPath, commands.test)) &&
-        noRelevantSlop(repoPath, "tests/edge-case.test.ts")
+        noRelevantSlop(repoPath, "tests/edge-case.checks.ts")
       );
     case "unused_var":
       return (
@@ -223,12 +223,12 @@ function overlayFixtureChecks(repoPath: string, fixturePath: string): void {
     join(repoPath, "tsconfig.json"),
   );
   copyFileSync(
-    join(fixturePath, "tests", "edge-case.test.ts"),
-    join(repoPath, "tests", "edge-case.test.ts"),
+    join(fixturePath, "tests", "edge-case.checks.ts"),
+    join(repoPath, "tests", "edge-case.checks.ts"),
   );
   copyFileSync(
-    join(fixturePath, "tests", "imports.test.ts"),
-    join(repoPath, "tests", "imports.test.ts"),
+    join(fixturePath, "tests", "imports.checks.ts"),
+    join(repoPath, "tests", "imports.checks.ts"),
   );
 }
 
