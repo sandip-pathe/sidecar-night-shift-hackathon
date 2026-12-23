@@ -143,9 +143,7 @@ Every shift writes a self-contained HTML report and Markdown handover ordered fo
 3. **Shift at a Glance** — compact metrics plus issue counts.
 4. **Details** (collapsed in HTML, omitted when empty) — rolled-back quarantine autopsy, slop caught before commit, flaky tests observed, and crash/recovery timeline with exact `STOPPED_AT` / `RESUMED_AT` timestamps.
 
-[![Sample Morning Report](docs/assets/morning-report.png)](docs/sample-report.html)
-
-**[Open the real sample report](docs/sample-report.html)**
+**[Open the live morning report snapshot](https://sandip-pathe.github.io/sidecar-night-shift-hackathon/partial-snapshot-cycle14/)** · **[Landing page](https://sandip-pathe.github.io/sidecar-night-shift-hackathon/)** · [Sample report](docs/sample-report.html)
 
 <details>
 <summary><strong>Full CLI reference</strong></summary>
