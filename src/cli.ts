@@ -13,7 +13,8 @@ import {
   openReportInBrowser,
   writeDualMorningReport,
 } from "./report/index.js";
-import type { OracleResult } from "./types.js";
+import { buildReportBrief, deriveNeedsYouItems } from "./report/model.js";
+import type { OracleResult, ShiftState } from "./types.js";
 import type { WorkerMode } from "./types.js";
 import { runOvernightShift } from "./omega/overnight.js";
 import { RunLogger } from "./omega/logger.js";
@@ -28,6 +29,7 @@ import { runInitWizard } from "./onboarding.js";
 import { runDoctor } from "./doctor.js";
 import { resolveNightPlan, type NightPlan } from "./shiftConfig.js";
 import { startMcpServer } from "./mcp.js";
+import { undoFix } from "./undo.js";
 
 function loadLocalEnv(): void {
   const envPath = resolve(process.cwd(), ".env");
@@ -78,9 +80,20 @@ function printCompletion(
   processedCount: number,
   markdownPath: string,
   htmlPath: string,
+  state?: ShiftState,
 ): void {
   console.log();
   console.log(chalk.bold("Sidecar shift complete"));
+  if (state !== undefined) {
+    console.log(buildReportBrief(state));
+    const attention = deriveNeedsYouItems(state);
+    if (attention.length > 0) {
+      console.log(`Needs human attention (${attention.length}):`);
+      attention.forEach((item, index) => {
+        console.log(`  ${index + 1}. ${item}`);
+      });
+    }
+  }
   console.log(`Processed issues: ${processedCount}`);
   console.log(`Markdown report: ${markdownPath}`);
   console.log(`HTML report: ${htmlPath}`);
@@ -366,6 +379,7 @@ program
         result.processedCount,
         result.markdownPath,
         result.htmlPath,
+        result.state,
       );
     }
   });
@@ -505,6 +519,7 @@ program
         result.processedCount,
         result.markdownPath,
         result.htmlPath,
+        result.state,
       );
     }
   });
@@ -655,6 +670,14 @@ async function executeOvernightShift(
     );
   } else {
     console.log(`Overnight shift complete (${result.cyclesRun} cycle(s))`);
+    console.log(buildReportBrief(result.state));
+    const attention = deriveNeedsYouItems(result.state);
+    if (attention.length > 0) {
+      console.log(`Needs human attention (${attention.length}):`);
+      attention.forEach((item, index) => {
+        console.log(`  ${index + 1}. ${item}`);
+      });
+    }
     console.log(`Human log: ${result.logPaths.human}`);
     console.log(`JSONL log: ${result.logPaths.jsonl}`);
     console.log(`Markdown report: ${result.report.markdownPath}`);
@@ -769,7 +792,37 @@ program
         ),
       );
     } else {
-      printCompletion(0, report.markdownPath, report.htmlPath);
+      printCompletion(0, report.markdownPath, report.htmlPath, state);
+    }
+  });
+
+program
+  .command("undo [target]")
+  .description("Undo a Sidecar fix by deleting its branch or reverting its commit")
+  .option("--repo <path>", "target repository path", ".")
+  .option("--runs-dir <path>", "runs directory (defaults to <repo>/runs)")
+  .option("--shift <shiftId>", "shift ID that produced the fix (defaults to latest)")
+  .option("--branch <branch>", "Sidecar branch to undo")
+  .option("--issue <issueId>", "issue ID to undo")
+  .option("--revert", "revert the commit on the current branch instead of deleting the branch")
+  .option("--json", "emit machine-readable JSON")
+  .action(async (target, options) => {
+    const result = await undoFix({
+      repoPath: resolve(options.repo),
+      runsDir:
+        options.runsDir === undefined ? undefined : resolve(options.runsDir),
+      target: options.branch ?? options.issue ?? target,
+      shiftId: options.shift,
+      revert: options.revert === true,
+    });
+    if (options.json === true) {
+      console.log(JSON.stringify(result, null, 2));
+      return;
+    }
+    console.log(result.message);
+    if (result.report !== undefined) {
+      console.log(`Markdown report: ${result.report.markdownPath}`);
+      console.log(`HTML report: ${result.report.htmlPath}`);
     }
   });
 

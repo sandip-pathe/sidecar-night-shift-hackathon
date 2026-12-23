@@ -254,7 +254,7 @@ describe("Scout agent and Omega crew integration", () => {
     const markdown = readFileSync(result.markdownPath, "utf8");
     expect(markdown).toContain("Proven Fixes");
     expect(markdown).not.toContain("SonarQube");
-    expect(markdown).toContain("Needs You");
+    expect(markdown).toContain("Needs Human Attention");
     const log = readFileSync(result.state.logPaths?.human ?? "", "utf8");
     expect(log).toContain("Scout -> Mechanic -> Gatekeeper");
     expect(log).toContain("TIRION issue=");

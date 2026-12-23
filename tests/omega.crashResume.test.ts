@@ -298,11 +298,11 @@ describe("pull-the-plug crash and resume", () => {
       expect(markdown).toContain("RESUMED_AT");
       expect(markdown).toContain("step 4 of 8");
       expect(markdown).toContain("Proven Fixes");
-      expect(markdown).toContain("Needs You");
+      expect(markdown).toContain("Needs Human Attention");
       expect(html).toContain("Crash &amp; Recovery Timeline");
       expect(html).toContain("STOPPED_AT");
       expect(html).toContain("RESUMED_AT");
-      expect(html).not.toContain("<script");
+      expect(html).toContain('data-copy-target="agent-prompt"');
       expect(humanLog).toContain("STOPPED_AT");
       expect(humanLog).toContain("RESUMED_AT");
     },

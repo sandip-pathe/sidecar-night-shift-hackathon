@@ -1,5 +1,6 @@
 import { redactSecrets } from "../redact.js";
 import type { ShiftState } from "../types.js";
+import { deriveNeedsYouItems } from "./model.js";
 
 export interface WebhookDeliveryOptions {
   url?: string | undefined;
@@ -49,7 +50,7 @@ export function buildMorningReportSummary(state: ShiftState): string {
     }
   }
 
-  const needsYou = state.needsYou ?? [];
+  const needsYou = deriveNeedsYouItems(state);
   if (needsYou.length > 0) {
     lines.push(`Needs you: ${needsYou.join(" | ")}`);
   }

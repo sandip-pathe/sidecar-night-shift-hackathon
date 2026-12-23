@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { renderHtmlReport } from "./html.js";
 import { renderMarkdownReport } from "./markdown.js";
+import type { ReportRenderOptions } from "./model.js";
 import type { ShiftState } from "../types.js";
 
 export {
@@ -14,13 +15,16 @@ export {
 export const MORNING_REPORT_FILE = "MORNING_REPORT.md";
 export const MORNING_REPORT_HTML_FILE = "morning-report.html";
 
-export function renderDualMorningReport(state: ShiftState): {
+export function renderDualMorningReport(
+  state: ShiftState,
+  options: ReportRenderOptions = {},
+): {
   markdown: string;
   html: string;
 } {
   return {
-    markdown: renderMarkdownReport(state),
-    html: renderHtmlReport(state),
+    markdown: renderMarkdownReport(state, options),
+    html: renderHtmlReport(state, options),
   };
 }
 
@@ -28,9 +32,11 @@ export function writeDualMorningReport(
   runDir: string,
   state: ShiftState,
 ): { markdownPath: string; htmlPath: string } {
-  const { markdown, html } = renderDualMorningReport(state);
   const markdownPath = join(runDir, MORNING_REPORT_FILE);
   const htmlPath = join(runDir, MORNING_REPORT_HTML_FILE);
+  const { markdown, html } = renderDualMorningReport(state, {
+    reportPath: markdownPath,
+  });
 
   mkdirSync(runDir, { recursive: true });
   writeFileSync(markdownPath, `${markdown}\n`, "utf8");
@@ -83,9 +89,15 @@ function reportOpenCommand(
   return { command: "/usr/bin/xdg-open", args: [htmlPath] };
 }
 
-export function openReportInBrowser(htmlPath: string): boolean {
+export function openReportInBrowser(
+  htmlPath: string,
+  run: (
+    command: string,
+    args: string[],
+  ) => { status: number | null } = (command, args) =>
+    spawnSync(command, args, { stdio: "ignore" }),
+): boolean {
   const { command, args } = reportOpenCommand(htmlPath);
-  const result = spawnSync(command, args, { stdio: "ignore" });
 
-  return result.status === 0;
+  return run(command, args).status === 0;
 }

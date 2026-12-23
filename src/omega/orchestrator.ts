@@ -33,6 +33,7 @@ import {
   deliverMorningReportWebhook,
   writeDualMorningReport,
 } from "../report/index.js";
+import { deriveNeedsYouItems } from "../report/model.js";
 import {
   acquireShiftLock,
   createInitialShiftState,
@@ -535,28 +536,12 @@ function reconcileStateFromCheckpoint(
 }
 
 function buildNeedsYou(state: ShiftState): string[] {
-  const items: string[] = [...(state.needsYou ?? [])];
-
-  for (const fixed of state.fixedBranches) {
-    items.push(
-      `Ready for your review/merge: ${fixed.branch} (commit ${fixed.commitSha}) for ${fixed.issueId}` +
-        (fixed.prUrl === undefined ? "" : ` — ${fixed.prUrl}`),
-    );
-  }
-
-  for (const entry of state.quarantined) {
-    items.push(
-      `Decision needed: review quarantine for ${entry.issueId}: ${entry.reason}`,
-    );
-  }
-
-  if (state.sonar?.configured === true && !state.sonar.passed) {
-    items.push(
-      `Decision needed: SonarQube Cloud Quality Gate is ${state.sonar.status}`,
-    );
-  }
-
-  return uniqueStrings(items);
+  const carriedReview = (state.needsYou ?? []).filter(
+    (item) =>
+      item.startsWith("Ready for your review/merge:") ||
+      item.startsWith("PR-ready:"),
+  );
+  return uniqueStrings([...carriedReview, ...deriveNeedsYouItems(state)]);
 }
 
 function collectTirionExecutions(

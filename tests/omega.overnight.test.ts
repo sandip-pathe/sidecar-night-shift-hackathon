@@ -197,12 +197,13 @@ describe("continuous overnight runner and Morning Report", () => {
     expect(markdown).toContain("Proven Fixes");
     expect(markdown).toContain("Flaky Tests Observed");
     expect(markdown).toContain("Crash & Recovery Timeline");
-    expect(markdown).toContain("Needs You");
-    expect(markdown).toContain("PR-ready: sidecar/issue-1");
+    expect(markdown).toContain("Needs Human Attention");
+    expect(markdown).toContain("sidecar/issue-1");
+    expect(markdown).not.toContain("PR-ready: sidecar/issue-1");
     expect(html).toContain("Proven Fixes");
     expect(html).toContain("Crash &amp; Recovery Timeline");
-    expect(html).toContain("Needs You");
-    expect(html).not.toContain("<script");
+    expect(html).toContain("Needs Human Attention");
+    expect(html).toContain('data-copy-target="agent-prompt"');
     expect(html).not.toContain("http://");
     expect(html).not.toContain("https://");
   });

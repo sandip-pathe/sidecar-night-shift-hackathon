@@ -5,10 +5,17 @@ import type {
   ShiftState,
 } from "../types.js";
 import {
+  buildAgentPrompt,
+  buildReportBrief,
   countSlopFindings,
+  deriveCarriedOverReviewItems,
   deriveNeedsYouItems,
+  describeIssueForState,
+  formatDuration,
   heartbeatLabel,
+  resolveRepoDisplayName,
   sonarReportStatus,
+  type ReportRenderOptions,
 } from "./model.js";
 
 function oracleLine(
@@ -45,12 +52,13 @@ function fixedBranchSection(state: ShiftState): string {
         )
         .join("\n");
       const lines = [
-        `### ${fixed.issueId}`,
+        `### ${describeIssueForState(state, fixed.issueId)}`,
         `- **Branch:** \`${fixed.branch}\``,
         `- **Commit:** \`${fixed.commitSha}\``,
+        `- **Undo:** \`sidecar undo --branch ${fixed.branch}\``,
         `- **Diff stat:** ${diff}`,
         `- **Files changed:** ${files}`,
-        `- **Latency:** ${fixed.latencyMs}ms`,
+        `- **Latency:** ${formatDuration(fixed.latencyMs)}`,
       ];
 
       if (fixed.prUrl !== undefined) {
@@ -88,7 +96,7 @@ function quarantineSection(state: ShiftState): string {
       const failedGates = entry.failedGates.join(", ");
       const diff = `${entry.proposedDiffStats.filesChanged} file(s), +${entry.proposedDiffStats.linesAdded}/-${entry.proposedDiffStats.linesDeleted}`;
       const lines = [
-        `### ${entry.issueId}`,
+        `### ${describeIssueForState(state, entry.issueId, entry.filePath)}`,
         `- **File:** \`${entry.filePath}\``,
         `- **Failed gates:** ${failedGates}`,
         `- **Attempts:** ${entry.attempts}`,
@@ -173,6 +181,20 @@ function needsYouSection(state: ShiftState): string {
   return items.map((item) => `- ${item}`).join("\n");
 }
 
+function carriedOverReviewSection(state: ShiftState): string[] {
+  const items = deriveCarriedOverReviewItems(state);
+  if (items.length === 0) {
+    return [];
+  }
+
+  return [
+    "",
+    "**Ready for your review/merge from earlier runs:**",
+    "",
+    ...items.map((item) => `- ${item}`),
+  ];
+}
+
 function settlementSection(state: ShiftState): string {
   const settlement = state.settlement;
   if (settlement === undefined) {
@@ -208,7 +230,7 @@ function settlementSection(state: ShiftState): string {
     .join(", ");
 
   return [
-    `## Shift Settlement`,
+    "## Settlement",
     "",
     `- **Stop reason:** \`${settlement.stopReason}\``,
     `- **Currency:** \`${settlement.currency}\``,
@@ -257,8 +279,14 @@ function detailSections(state: ShiftState): string[] {
   return sections;
 }
 
-export function renderMarkdownReport(inputState: ShiftState): string {
+export function renderMarkdownReport(
+  inputState: ShiftState,
+  options: ReportRenderOptions = {},
+): string {
   const state = redactValue(inputState);
+  const brief = buildReportBrief(state);
+  const needsYouCount = deriveNeedsYouItems(state).length;
+  const prompt = buildAgentPrompt(state, options);
   const proven = state.fixedBranches.length;
   const quarantined = state.quarantined.length;
   const slopCaught = countSlopFindings(state);
@@ -273,24 +301,37 @@ export function renderMarkdownReport(inputState: ShiftState): string {
   const cycles = state.cyclesRun ?? 1;
   const heartbeat = heartbeatLabel(cycles);
 
+  const repoName = resolveRepoDisplayName(state.repoPath);
+
   return [
-    "# Sidecar Morning Report",
+    "# Sidecar Report",
     "",
-    `**Shift:** \`${state.shiftId}\``,
-    `**Repo:** \`${state.repoPath}\``,
-    `**Model:** \`${state.model}\``,
+    `**Repository:** \`${repoName}\``,
+    `**Run ID:** \`${state.shiftId}\``,
+    `**Duration:** ${formatDuration(elapsedMs)}`,
+    `**Started:** ${state.startedAt}`,
+    `**Tokens:** ${tokens} · **Cost:** $${state.totals.costUsd.toFixed(4)}`,
     "",
-    "## Needs You",
+    brief,
     "",
-    "_Ready for your review/merge, or decisions only you can make._",
+    `## Needs Human Attention (${needsYouCount})`,
+    "",
+    "_Things Sidecar did not fix that need a human decision._",
     "",
     needsYouSection(state),
+    "",
+    "## Continue This With Agent",
+    "",
+    "```text",
+    prompt,
+    "```",
     "",
     "## Proven Fixes",
     "",
     fixedBranchSection(state),
+    ...carriedOverReviewSection(state),
     "",
-    "## Shift at a Glance",
+    "## Summary",
     "",
     `- Proven: **${proven}**`,
     `- Quarantined: **${quarantined}**`,
@@ -298,7 +339,7 @@ export function renderMarkdownReport(inputState: ShiftState): string {
     `- Memory hits: **${memoryHits}**`,
     `- Tokens: **${tokens}**`,
     `- Cost per verified fix: **$${costPerVerifiedFix.toFixed(4)}** ${costUsdNote(costPerVerifiedFix)}`,
-    `- Elapsed: **${elapsedMs}ms**`,
+    `- Duration: **${formatDuration(elapsedMs)}**`,
     `- Cycles run: **${cycles}** — heartbeat \`${heartbeat}\``,
     ...(state.sonar?.configured === true
       ? [`- SonarQube Quality Gate: ${sonarSummary(state)}`]

@@ -79,6 +79,7 @@ function readLockRecord(lockPath: string): LockRecord | null {
     }
   } catch {
     // Corrupt or partially written lock is treated as stale.
+    return null;
   }
   return null;
 }
