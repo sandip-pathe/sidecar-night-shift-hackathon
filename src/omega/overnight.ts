@@ -18,6 +18,11 @@ import type {
 } from "../types.js";
 import { formatLogDate, RunLogger } from "./logger.js";
 import {
+  findResumableShiftSession,
+  saveShiftSession,
+  type ShiftSession,
+} from "./shiftSession.js";
+import {
   runOmegaCrewShift,
   type OmegaCrewRunOptions,
   type OmegaCrewRunResult,
@@ -329,12 +334,49 @@ export async function runOvernightShift(
   const logger =
     options.logger ?? new RunLogger({ runsDir, now: clock });
   const cycleRunner = options.cycleRunner ?? runOmegaCrewShift;
-  const startMs = clock().getTime();
+  const resumableSession = findResumableShiftSession(options.repoPath);
+  const startMs =
+    resumableSession === null
+      ? clock().getTime()
+      : Date.parse(resumableSession.startedAt);
   const durationMs = options.hours * 3_600_000;
   const intervalMs = options.intervalMin * 60_000;
   const cycleResults: OmegaCrewRunResult[] = [];
-  let cyclesRun = 0;
+  let cyclesRun = resumableSession?.cyclesCompleted ?? 0;
   let stopReason = "hours_elapsed";
+  const sessionShiftId =
+    resumableSession?.shiftId ??
+    `overnight-${formatLogDate(new Date(startMs))}-${startMs.toString(36)}-c1`;
+  const persistSession = (
+    status: ShiftSession["status"],
+    cyclesCompleted: number,
+    reason?: string,
+  ): void => {
+    saveShiftSession(options.repoPath, {
+      shiftId: sessionShiftId,
+      repoPath: resolve(options.repoPath),
+      startedAt: new Date(startMs).toISOString(),
+      hours: options.hours,
+      intervalMin: options.intervalMin,
+      cyclesCompleted,
+      status,
+      updatedAt: clock().toISOString(),
+      ...(reason === undefined ? {} : { stopReason: reason }),
+    });
+  };
+  persistSession("running", cyclesRun);
+
+  if (resumableSession !== null) {
+    logger.info(
+      `SHIFT_SESSION_RESUMED shift=${sessionShiftId} cyclesCompleted=${resumableSession.cyclesCompleted} startedAt=${resumableSession.startedAt}`,
+    );
+    logger.event("overnight_session_resumed", {
+      shiftId: sessionShiftId,
+      cyclesCompleted: resumableSession.cyclesCompleted,
+      startedAt: resumableSession.startedAt,
+      status: resumableSession.status,
+    });
+  }
 
   logger.event("overnight_started", {
     repoPath: options.repoPath,
@@ -354,6 +396,7 @@ export async function runOvernightShift(
     const shiftId =
       resumable?.runId ??
       `overnight-${dateStamp}-${startMs.toString(36)}-c${cyclesRun}`;
+    persistSession("running", cyclesRun - 1);
     if (resumable !== null) {
       logger.info(
         `RESUMING cycle=${cyclesRun} run=${resumable.runId} step=${resumable.currentStep}`,
@@ -396,6 +439,7 @@ export async function runOvernightShift(
           ? cycleResult.state.sonar.status
           : undefined,
     });
+    persistSession("running", cyclesRun);
 
     const pendingCount = (cycleResult?.state.issues ?? []).filter(
       (issue) => issue.status === "pending" || issue.status === "in_progress",
@@ -438,6 +482,12 @@ export async function runOvernightShift(
   if (isAborted(options.signal)) {
     stopReason = "signal_aborted";
   }
+
+  persistSession(
+    stopReason === "signal_aborted" ? "stopped" : "completed",
+    cyclesRun,
+    stopReason,
+  );
 
   const states = cycleResults.map((result) => result.state);
   const aggregate = aggregateState(

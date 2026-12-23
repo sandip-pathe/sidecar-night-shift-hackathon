@@ -372,6 +372,72 @@ describe("continuous overnight runner and Morning Report", () => {
     expect(echoed.some((line) => line.includes("SHIFT_SUMMARY"))).toBe(true);
     expect(echoed.some((line) => line.includes("signal_aborted"))).toBe(true);
   });
+
+  it("resumes the same overnight shift window after a stop between cycles", async () => {
+    const root = createTempRoot();
+    const repoPath = join(root, "repo");
+    const runsDir = join(root, "runs");
+    mkdirSync(repoPath, { recursive: true });
+    const controller = new AbortController();
+    const fixedNow = () => new Date("2026-12-23T10:00:00.000Z");
+    const firstShiftIds: string[] = [];
+
+    const first = await runOvernightShift({
+      repoPath,
+      runsDir,
+      hours: 4,
+      intervalMin: 0,
+      maxCycles: 2,
+      sleep: noSleep,
+      now: fixedNow,
+      signal: controller.signal,
+      cycleRunner: async (cycleOptions): Promise<OmegaCrewRunResult> => {
+        firstShiftIds.push(cycleOptions.shiftId ?? "unknown");
+        controller.abort();
+        return {
+          state: cycleState(1),
+          runDir: join(runsDir, cycleOptions.shiftId ?? "cycle"),
+          processedCount: 1,
+          markdownPath: join(runsDir, "cycle-report.md"),
+          htmlPath: join(runsDir, "cycle-report.html"),
+          checkpointPath: join(root, "cycle-checkpoint.json"),
+          logPaths: cycleOptions.logger?.paths ?? { human: "", jsonl: "" },
+        };
+      },
+    });
+    expect(first.stopReason).toBe("signal_aborted");
+    expect(firstShiftIds).toHaveLength(1);
+
+    const resumedShiftIds: string[] = [];
+    const second = await runOvernightShift({
+      repoPath,
+      runsDir,
+      hours: 4,
+      intervalMin: 0,
+      maxCycles: 2,
+      sleep: noSleep,
+      now: fixedNow,
+      cycleRunner: async (cycleOptions): Promise<OmegaCrewRunResult> => {
+        resumedShiftIds.push(cycleOptions.shiftId ?? "unknown");
+        return {
+          state: cycleState(2),
+          runDir: join(runsDir, cycleOptions.shiftId ?? "cycle"),
+          processedCount: 1,
+          markdownPath: join(runsDir, "cycle-report.md"),
+          htmlPath: join(runsDir, "cycle-report.html"),
+          checkpointPath: join(root, "cycle-checkpoint.json"),
+          logPaths: cycleOptions.logger?.paths ?? { human: "", jsonl: "" },
+        };
+      },
+    });
+
+    expect(resumedShiftIds).toHaveLength(1);
+    expect(resumedShiftIds[0]).toMatch(/-c2$/);
+    expect(second.cyclesRun).toBe(2);
+    expect(readFileSync(second.logPaths.human, "utf8")).toContain(
+      "SHIFT_SESSION_RESUMED",
+    );
+  });
 });
 
 describe("Morning Report webhook delivery", () => {
