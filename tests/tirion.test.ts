@@ -96,7 +96,7 @@ describe("Tirion worker wrapper", () => {
       "--access",
       "workspace",
       "--prompt-permission-mode",
-      "fail-on-ask",
+      "auto-approve-ask",
       "--no-memory-auto-save",
       "--ephemeral",
       "--prompt",

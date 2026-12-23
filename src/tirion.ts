@@ -343,9 +343,10 @@ export async function runTirionWorker(
   // which refuses every tracked-file edit) and runs an extra post-turn memory
   // pass that slowly fills session storage. Pin all of it for the unattended
   // worker: Build mode with Workspace access edits the isolated branch,
-  // fail-on-ask never hangs on an approval card, memory auto-save is off
-  // because Sidecar keeps its own lessons, and --ephemeral leaves no durable
-  // session log so repeated overnight runs do not bloat storage.
+  // auto-approve-ask lets headless shell checks run without stalling on an
+  // approval card, memory auto-save is off because Sidecar keeps its own
+  // lessons, and --ephemeral leaves no durable session log so repeated
+  // overnight runs do not bloat storage.
   const args = [
     ...argsPrefix,
     "--mode",
@@ -353,7 +354,7 @@ export async function runTirionWorker(
     "--access",
     "workspace",
     "--prompt-permission-mode",
-    "fail-on-ask",
+    "auto-approve-ask",
     "--no-memory-auto-save",
     "--ephemeral",
     "--prompt",
