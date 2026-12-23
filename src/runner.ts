@@ -571,10 +571,29 @@ async function runProposerFallbackShiftUnlocked(
   const proposer =
     options.proposer ?? new FireworksProposer({ model: options.model });
   const memory = new FileShiftMemory(runDir);
-  const maxIssues = options.maxIssues ?? 5;
   const pendingIssues = state.issues.filter(
     (issue) => issue.status === "pending" || issue.status === "in_progress",
   );
+  return processPendingIssues(
+    options,
+    state,
+    pendingIssues,
+    proposer,
+    memory,
+    runDir,
+  );
+}
+
+async function processPendingIssues(
+  options: RunnerOptions,
+  initialState: ShiftState,
+  pendingIssues: IssueItem[],
+  proposer: Proposer,
+  memory: FileShiftMemory,
+  runDir: string,
+): Promise<RunnerResult> {
+  let state = initialState;
+  const maxIssues = options.maxIssues ?? 5;
   const limits = {
     maxHours: options.maxHours,
     maxCostUsd: options.maxCostUsd,
@@ -699,11 +718,10 @@ async function resumeProposerFallbackShiftUnlocked(
     throw new Error(`No Sidecar checkpoint found for shift ${options.shiftId}`);
   }
 
-  let state = loaded;
+  const state = loaded;
   const proposer =
     options.proposer ?? new FireworksProposer({ model: options.model });
   const memory = new FileShiftMemory(runDir);
-  const maxIssues = options.maxIssues ?? 5;
   const pendingIssues = state.issues
     .map((issue) =>
       issue.status === "in_progress"
@@ -711,106 +729,15 @@ async function resumeProposerFallbackShiftUnlocked(
         : issue,
     )
     .filter((issue) => issue.status === "pending");
-  const limits = {
-    maxHours: options.maxHours,
-    maxCostUsd: options.maxCostUsd,
-    reserveUsd: options.reserveUsd,
-    workerMode: "api" as const,
-  };
-  const filteredPendingIssues = filterIssuesForRun(pendingIssues, options);
-  const orderedPendingIssues = orderIssuesByBudget(
-    filteredPendingIssues,
-    remainingBudgetFraction({
-      elapsedHours: 0,
-      costUsd: state.totals.costUsd,
-      limits,
-    }),
-  );
-  const issuesToProcess =
-    options.untilComplete === true
-      ? orderedPendingIssues
-      : orderedPendingIssues.slice(0, maxIssues);
-  let processedCount = 0;
-  let stopReason: BudgetStopReason =
-    issuesToProcess.length === 0 ? "queue_empty" : "completed";
-  const startedAt = Date.now();
-
   appendEvent(runDir, { type: "shift_resumed", data: {} });
-
-  for (const issue of issuesToProcess) {
-    const elapsedHours = (Date.now() - startedAt) / 3_600_000;
-    const budgetStop = evaluateBudgetStop({
-      elapsedHours,
-      costUsd: state.totals.costUsd,
-      limits,
-    });
-
-    if (budgetStop !== undefined) {
-      stopReason = budgetStop;
-      appendEvent(runDir, {
-        type: "shift_stopped",
-        data: {
-          reason: budgetStop,
-          elapsedHours,
-          costUsd: state.totals.costUsd,
-          limit: options.maxCostUsd ?? null,
-        },
-      });
-      break;
-    }
-
-    try {
-      state = await processIssue(
-        options,
-        state,
-        issue,
-        memory,
-        proposer,
-        runDir,
-      );
-    } catch (error) {
-      if (isProviderQuotaError(error)) {
-        stopReason = "provider_quota";
-        state = updateIssue(state, issue.id, "pending");
-        appendEvent(runDir, {
-          type: "shift_stopped",
-          data: {
-            reason: "provider_quota",
-            message: error instanceof Error ? error.message : String(error),
-          },
-        });
-        break;
-      }
-      throw error;
-    }
-    state = saveCheckpoint(runDir, state);
-    processedCount += 1;
-  }
-
-  state = {
-    ...state,
-    updatedAt: new Date().toISOString(),
-    settlement: buildSettlement({
-      state,
-      stopReason,
-      limits,
-      elapsedHours: (Date.now() - startedAt) / 3_600_000,
-    }),
-  };
-  state = saveCheckpoint(runDir, state);
-  appendEvent(runDir, {
-    type: "shift_completed",
-    data: { processedCount },
-  });
-
-  const report = writeDualMorningReport(runDir, state);
-  return {
+  return processPendingIssues(
+    options,
     state,
+    pendingIssues,
+    proposer,
+    memory,
     runDir,
-    processedCount,
-    markdownPath: report.markdownPath,
-    htmlPath: report.htmlPath,
-  };
+  );
 }
 
 function toOmegaCrewOptions(options: RunnerOptions): OmegaCrewRunOptions {
