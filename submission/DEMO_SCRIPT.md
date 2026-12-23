@@ -133,7 +133,7 @@ Then open `runs/sidecar-<date>.log` or the JSONL and highlight the first `SHIFT_
 
 - [x] SonarQube Cloud Quality Gate is **Passed** on `main` before recording the final run
 - [x] `npm.cmd run sidecar -- init --repo .` has been run and `doctor` has no `✘` items
-- [ ] `npm.cmd run sidecar -- run --repo . --dry-run` produces a non-empty queue
+- [x] `npm.cmd run sidecar -- run --repo . --dry-run` produces a non-empty queue
 - [ ] 6-hour run uses `--hours 6.5` and enough budget that time, not cost, stops it
 - [ ] `runs/sidecar-<date>.log`, `runs/sidecar-<date>.jsonl`, and `runs/README.md` are committed (note: `runs/*` is gitignored, so force-add or add an exception)
 - [ ] Pull-the-plug test uses `sidecar run --resume` (not `sidecar night`, which starts a new cycle and does not resume a killed cycle)
