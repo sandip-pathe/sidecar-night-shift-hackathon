@@ -65,6 +65,7 @@ interface TirionExecaResult {
   code?: string | undefined;
   exitCode?: number | undefined;
   timedOut: boolean;
+  canceled: boolean;
   stdout: string;
   stderr: string;
   shortMessage?: string | undefined;
@@ -79,6 +80,7 @@ export interface TirionWorkerOptions {
   env?: NodeJS.ProcessEnv | undefined;
   workerMode?: WorkerMode | undefined;
   apiFallback?: TirionApiFallback | undefined;
+  signal?: AbortSignal | undefined;
 }
 
 export interface TirionPromptInput {
@@ -220,9 +222,14 @@ function redactOptional(value: string | undefined): string | undefined {
 function statusFromResult(
   exitCode: number | null,
   timedOut: boolean,
+  canceled: boolean,
 ): TirionRunStatus {
   if (timedOut) {
     return "timed_out";
+  }
+
+  if (canceled) {
+    return "failed";
   }
 
   if (exitCode === 0) {
@@ -277,7 +284,7 @@ async function runApiFallback(
       repoPath: options.repoPath,
     });
     const exitCode = result.exitCode;
-    const status = result.status ?? statusFromResult(exitCode, false);
+    const status = result.status ?? statusFromResult(exitCode, false, false);
 
     return {
       workerMode: "api",
@@ -332,7 +339,26 @@ export async function runTirionWorker(
       ),
     );
   const promptPreview = redactSecrets(options.prompt).slice(0, 500);
-  const args = [...argsPrefix, "--prompt", options.prompt];
+  // Headless Tirion inherits the user's saved session mode (often Ask mode,
+  // which refuses every tracked-file edit) and runs an extra post-turn memory
+  // pass that slowly fills session storage. Pin all of it for the unattended
+  // worker: Build mode with Workspace access edits the isolated branch,
+  // fail-on-ask never hangs on an approval card, memory auto-save is off
+  // because Sidecar keeps its own lessons, and --ephemeral leaves no durable
+  // session log so repeated overnight runs do not bloat storage.
+  const args = [
+    ...argsPrefix,
+    "--mode",
+    "build",
+    "--access",
+    "workspace",
+    "--prompt-permission-mode",
+    "fail-on-ask",
+    "--no-memory-auto-save",
+    "--ephemeral",
+    "--prompt",
+    options.prompt,
+  ];
   const env = buildWorkerEnv(options.env);
   const candidates = commandCandidates(binary, argsPrefix);
   let result: TirionExecaResult | undefined;
@@ -344,6 +370,10 @@ export async function runTirionWorker(
         reject: false,
         timeout: timeoutMs,
         forceKillAfterDelay: 1000,
+        killDescendants: true,
+        ...(options.signal === undefined
+          ? {}
+          : { cancelSignal: options.signal }),
         extendEnv: false,
         env,
         windowsHide: true,
@@ -361,8 +391,11 @@ export async function runTirionWorker(
           ? { exitCode: execResult.exitCode }
           : {}),
         timedOut: execResult.timedOut,
-        stdout: typeof stdoutValue === "string" ? stdoutValue : String(stdoutValue ?? ""),
-        stderr: typeof stderrValue === "string" ? stderrValue : String(stderrValue ?? ""),
+        canceled: execResult.isCanceled === true,
+        stdout:
+          typeof stdoutValue === "string" ? stdoutValue : String(stdoutValue ?? ""),
+        stderr:
+          typeof stderrValue === "string" ? stderrValue : String(stderrValue ?? ""),
         ...(typeof shortMessageValue === "string"
           ? { shortMessage: shortMessageValue }
           : {}),
@@ -421,7 +454,7 @@ export async function runTirionWorker(
   }
 
   const exitCode = result.exitCode ?? null;
-  const status = statusFromResult(exitCode, result.timedOut);
+  const status = statusFromResult(exitCode, result.timedOut, result.canceled);
   const stdout = redactSecrets(result.stdout ?? "");
   const stderr = redactSecrets(result.stderr ?? "");
   const error =
@@ -430,8 +463,10 @@ export async function runTirionWorker(
       : redactOptional(
           result.timedOut
             ? `Tirion timed out after ${timeoutMs}ms`
-            : result.shortMessage ??
-                `Tirion exited with code ${exitCode ?? "null"}`,
+            : result.canceled
+              ? "Tirion worker canceled (shift stop requested)"
+              : (result.shortMessage ??
+                  `Tirion exited with code ${exitCode ?? "null"}`),
         );
 
   return {

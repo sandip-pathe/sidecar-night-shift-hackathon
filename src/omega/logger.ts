@@ -9,9 +9,14 @@ import type {
   WorkerMode,
 } from "../types.js";
 
+export type RunLoggerLevel = "INFO" | "WARN";
+
+export type RunLoggerEcho = (level: RunLoggerLevel, message: string) => void;
+
 export interface RunLoggerOptions {
   runsDir: string;
   now?: (() => Date) | undefined;
+  echo?: RunLoggerEcho | undefined;
 }
 
 export function formatLogDate(date: Date): string {
@@ -32,9 +37,11 @@ function stringifyData(value: unknown): string {
 export class RunLogger {
   public readonly paths: RunLogPaths;
   private readonly now: () => Date;
+  private readonly echo: RunLoggerEcho | undefined;
 
   public constructor(options: RunLoggerOptions) {
     this.now = options.now ?? (() => new Date());
+    this.echo = options.echo;
     const date = formatLogDate(this.now());
     mkdirSync(options.runsDir, { recursive: true });
     this.paths = {
@@ -193,10 +200,15 @@ export class RunLogger {
 
   private human(level: string, message: string): void {
     const timestamp = this.now().toISOString();
+    const safeMessage = redactSecrets(message);
     appendFileSync(
       this.paths.human,
-      `[${timestamp}] [${level}] ${redactSecrets(message)}\n`,
+      `[${timestamp}] [${level}] ${safeMessage}\n`,
       "utf8",
     );
+
+    if (this.echo !== undefined) {
+      this.echo(level === "WARN" ? "WARN" : "INFO", safeMessage);
+    }
   }
 }

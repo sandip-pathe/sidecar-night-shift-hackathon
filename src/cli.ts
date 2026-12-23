@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import chalk from "chalk";
 import { Command } from "commander";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   resumeSidecarShift,
@@ -16,6 +16,7 @@ import {
 import type { OracleResult } from "./types.js";
 import type { WorkerMode } from "./types.js";
 import { runOvernightShift } from "./omega/overnight.js";
+import { RunLogger } from "./omega/logger.js";
 import { validateStartupModelConfig } from "./proposer/router.js";
 import { runCiFixer } from "./ciFixer.js";
 import { runPrReview } from "./prReview.js";
@@ -55,6 +56,24 @@ function printGateResult(issueId: string, result: OracleResult): void {
   );
 }
 
+function reportOpenCommand(): string {
+  try {
+    const packageJson = JSON.parse(
+      readFileSync(resolve(process.cwd(), "package.json"), "utf8"),
+    ) as { scripts?: Record<string, string> };
+
+    if (packageJson.scripts?.sidecar !== undefined) {
+      return process.platform === "win32"
+        ? "npm.cmd run sidecar -- report --open"
+        : "npm run sidecar -- report --open";
+    }
+  } catch {
+    return "npx -y @sandip-pathe/sidecar report --open";
+  }
+
+  return "npx -y @sandip-pathe/sidecar report --open";
+}
+
 function printCompletion(
   processedCount: number,
   markdownPath: string,
@@ -65,7 +84,72 @@ function printCompletion(
   console.log(`Processed issues: ${processedCount}`);
   console.log(`Markdown report: ${markdownPath}`);
   console.log(`HTML report: ${htmlPath}`);
-  console.log(chalk.dim("Open it: npx -y @sandip-pathe/sidecar report --open"));
+  console.log(chalk.dim(`Open it: ${reportOpenCommand()}`));
+}
+
+interface LiveShift {
+  logger: RunLogger | undefined;
+  signal: AbortSignal;
+  dispose: () => void;
+}
+
+function startLiveShift(options: {
+  json: boolean;
+  runsDir: string;
+}): LiveShift {
+  const logger =
+    options.json
+      ? undefined
+      : new RunLogger({
+          runsDir: options.runsDir,
+          echo: (level, message) => {
+            if (level === "WARN") {
+              console.warn(chalk.yellow(message));
+            } else {
+              console.log(message);
+            }
+          },
+        });
+  const abortController = new AbortController();
+  let interrupted = false;
+  let forceQuit: NodeJS.Timeout | undefined;
+
+  const onSignal = (signal: NodeJS.Signals): void => {
+    if (interrupted) {
+      process.exit(130);
+    }
+
+    interrupted = true;
+    console.warn(
+      chalk.yellow(
+        `\n${signal} received — stopping after the current step. Press Ctrl+C again to force quit.`,
+      ),
+    );
+    abortController.abort();
+    forceQuit = setTimeout(
+      () => {
+        console.error(chalk.red("Force-quitting Sidecar after 10 seconds."));
+        process.exit(130);
+      },
+      10_000,
+    );
+    forceQuit.unref();
+  };
+
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+
+  return {
+    logger,
+    signal: abortController.signal,
+    dispose: () => {
+      process.off("SIGINT", onSignal);
+      process.off("SIGTERM", onSignal);
+      if (forceQuit !== undefined) {
+        clearTimeout(forceQuit);
+      }
+    },
+  };
 }
 
 function collectOption(value: string, previous: string[]): string[] {
@@ -212,30 +296,48 @@ program
     );
 
     const jsonOutput = options.json === true;
-    const result = await runSidecarShift({
-      repoPath: resolve(options.repo),
-      runsDir: options.runsDir,
-      maxIssues,
-      dryRun: options.dryRun === true,
-      model: options.model,
-      testCommand: options.testCmd,
-      typecheckCommand: options.typecheckCmd,
-      lintCommand: options.lintCmd,
-      untilComplete: options.untilComplete === true,
-      maxHours,
-      maxCostUsd,
-      reserveUsd,
-      fileFilters: options.file,
-      ruleFilters: options.rule,
-      issueIdFilters: options.issueId,
-      resume: options.resume === true,
-      worker,
-      tirionBin: options.tirionBin,
-      tirionTimeoutMs,
-      openPr: options.openPr === true,
-      prBaseBranch: options.prBase,
-      onGateResult: jsonOutput ? undefined : printGateResult,
-    });
+    const live = startLiveShift({ json: jsonOutput, runsDir: options.runsDir });
+
+    if (!jsonOutput) {
+      console.log(
+        chalk.dim(
+          "Starting shift — live events below. Press Ctrl+C to stop cleanly.",
+        ),
+      );
+    }
+
+    let result: Awaited<ReturnType<typeof runSidecarShift>>;
+
+    try {
+      result = await runSidecarShift({
+        repoPath: resolve(options.repo),
+        runsDir: options.runsDir,
+        maxIssues,
+        dryRun: options.dryRun === true,
+        model: options.model,
+        testCommand: options.testCmd,
+        typecheckCommand: options.typecheckCmd,
+        lintCommand: options.lintCmd,
+        untilComplete: options.untilComplete === true,
+        maxHours,
+        maxCostUsd,
+        reserveUsd,
+        fileFilters: options.file,
+        ruleFilters: options.rule,
+        issueIdFilters: options.issueId,
+        resume: options.resume === true,
+        worker,
+        tirionBin: options.tirionBin,
+        tirionTimeoutMs,
+        openPr: options.openPr === true,
+        prBaseBranch: options.prBase,
+        onGateResult: jsonOutput ? undefined : printGateResult,
+        signal: live.signal,
+        ...(live.logger === undefined ? {} : { logger: live.logger }),
+      });
+    } finally {
+      live.dispose();
+    }
 
     if (jsonOutput) {
       console.log(
@@ -340,27 +442,46 @@ program
       "--tirion-timeout-ms",
     );
 
-    const result = await resumeSidecarShift({
-      repoPath: resolve(options.repo),
-      runsDir,
-      shiftId,
-      maxIssues,
-      model: options.model,
-      testCommand: options.testCmd,
-      typecheckCommand: options.typecheckCmd,
-      lintCommand: options.lintCmd,
-      untilComplete: options.untilComplete === true,
-      maxHours,
-      maxCostUsd,
-      reserveUsd,
-      fileFilters: options.file,
-      ruleFilters: options.rule,
-      issueIdFilters: options.issueId,
-      worker,
-      tirionBin: options.tirionBin,
-      tirionTimeoutMs,
-      onGateResult: options.json === true ? undefined : printGateResult,
-    });
+    const jsonOutput = options.json === true;
+    const live = startLiveShift({ json: jsonOutput, runsDir });
+
+    if (!jsonOutput) {
+      console.log(
+        chalk.dim(
+          "Resuming shift — live events below. Press Ctrl+C to stop cleanly.",
+        ),
+      );
+    }
+
+    let result: Awaited<ReturnType<typeof resumeSidecarShift>>;
+
+    try {
+      result = await resumeSidecarShift({
+        repoPath: resolve(options.repo),
+        runsDir,
+        shiftId,
+        maxIssues,
+        model: options.model,
+        testCommand: options.testCmd,
+        typecheckCommand: options.typecheckCmd,
+        lintCommand: options.lintCmd,
+        untilComplete: options.untilComplete === true,
+        maxHours,
+        maxCostUsd,
+        reserveUsd,
+        fileFilters: options.file,
+        ruleFilters: options.rule,
+        issueIdFilters: options.issueId,
+        worker,
+        tirionBin: options.tirionBin,
+        tirionTimeoutMs,
+        onGateResult: jsonOutput ? undefined : printGateResult,
+        signal: live.signal,
+        ...(live.logger === undefined ? {} : { logger: live.logger }),
+      });
+    } finally {
+      live.dispose();
+    }
 
     if (options.json === true) {
       console.log(
@@ -473,29 +594,47 @@ async function executeOvernightShift(
 
   if (options.json !== true) {
     printNightPlan(plan, options.openPr === true);
+    console.log(
+      chalk.dim(
+        "Starting shift — live events below. Press Ctrl+C to stop cleanly.",
+      ),
+    );
   }
 
-  const result = await runOvernightShift({
-    repoPath,
+  const live = startLiveShift({
+    json: options.json === true,
     runsDir: options.runsDir,
-    hours: plan.hours,
-    intervalMin,
-    maxCycles,
-    maxIssues,
-    maxCostUsd: plan.maxCostUsd,
-    reserveUsd: plan.reserveUsd,
-    untilComplete: options.untilComplete === true,
-    worker,
-    model: options.model,
-    tirionBin: options.tirionBin,
-    tirionTimeoutMs,
-    testCommand: options.testCmd,
-    typecheckCommand: options.typecheckCmd,
-    lintCommand: options.lintCmd,
-    openPr: options.openPr === true,
-    prBaseBranch: options.prBase,
-    onGateResult: options.json === true ? undefined : printGateResult,
   });
+
+  let result: Awaited<ReturnType<typeof runOvernightShift>>;
+
+  try {
+    result = await runOvernightShift({
+      repoPath,
+      runsDir: options.runsDir,
+      hours: plan.hours,
+      intervalMin,
+      maxCycles,
+      maxIssues,
+      maxCostUsd: plan.maxCostUsd,
+      reserveUsd: plan.reserveUsd,
+      untilComplete: options.untilComplete === true,
+      worker,
+      model: options.model,
+      tirionBin: options.tirionBin,
+      tirionTimeoutMs,
+      testCommand: options.testCmd,
+      typecheckCommand: options.typecheckCmd,
+      lintCommand: options.lintCmd,
+      openPr: options.openPr === true,
+      prBaseBranch: options.prBase,
+      onGateResult: options.json === true ? undefined : printGateResult,
+      signal: live.signal,
+      ...(live.logger === undefined ? {} : { logger: live.logger }),
+    });
+  } finally {
+    live.dispose();
+  }
 
   if (options.json === true) {
     console.log(
@@ -520,9 +659,7 @@ async function executeOvernightShift(
     console.log(`JSONL log: ${result.logPaths.jsonl}`);
     console.log(`Markdown report: ${result.report.markdownPath}`);
     console.log(`HTML report: ${result.report.htmlPath}`);
-    console.log(
-      chalk.dim("Open it: npx -y @sandip-pathe/sidecar report --open"),
-    );
+    console.log(chalk.dim(`Open it: ${reportOpenCommand()}`));
   }
 }
 

@@ -25,7 +25,9 @@ export interface OvernightOptions extends OmegaCrewRunOptions {
   hours: number;
   intervalMin: number;
   maxCycles?: number | undefined;
-  sleep?: ((milliseconds: number) => Promise<void>) | undefined;
+  sleep?:
+    | ((milliseconds: number, signal?: AbortSignal | undefined) => Promise<void>)
+    | undefined;
   cycleRunner?:
     | ((options: OmegaCrewRunOptions) => Promise<OmegaCrewRunResult>)
     | undefined;
@@ -46,9 +48,30 @@ export interface OvernightResult {
   stopReason: string;
 }
 
-function defaultSleep(milliseconds: number): Promise<void> {
+function defaultSleep(
+  milliseconds: number,
+  signal?: AbortSignal | undefined,
+): Promise<void> {
   return new Promise((resolveSleep) => {
-    setTimeout(resolveSleep, milliseconds);
+    const timer = setTimeout(() => {
+      if (signal !== undefined) {
+        signal.removeEventListener("abort", onAbort);
+      }
+      resolveSleep();
+    }, milliseconds);
+
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolveSleep();
+    };
+
+    if (signal !== undefined) {
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
   });
 }
 
@@ -377,7 +400,11 @@ export async function runOvernightShift(
       break;
     }
 
-    await sleep(Math.min(intervalMs, remainingMs));
+    await sleep(Math.min(intervalMs, remainingMs), options.signal);
+  }
+
+  if (isAborted(options.signal)) {
+    stopReason = "signal_aborted";
   }
 
   const states = cycleResults.map((result) => result.state);

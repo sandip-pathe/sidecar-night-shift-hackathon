@@ -262,6 +262,7 @@ function detailBlocks(state: ShiftState): string {
 
 export function renderHtmlReport(inputState: ShiftState): string {
   const state = redactValue(inputState);
+  const needsYou = deriveNeedsYouItems(state);
   const proven = state.fixedBranches.length;
   const quarantined = state.quarantined.length;
   const slopCaught = countSlopFindings(state);
@@ -292,160 +293,302 @@ export function renderHtmlReport(inputState: ShiftState): string {
   <title>Sidecar Morning Report</title>
   <style>
     :root {
-      color-scheme: light dark;
-      --bg: #f6f8fa;
-      --fg: #111827;
-      --card: #ffffff;
-      --muted: #4b5563;
-      --pass: #047857;
-      --fail: #b91c1c;
-      --accent: #2563eb;
-      --border: #d1d5db;
+      --paper: #f5f1e8;
+      --surface: #fffdf8;
+      --ink: #221d16;
+      --muted: #6f6455;
+      --line: #e4dacc;
+      --accent: #a25a11;
+      --accent-soft: #fff3de;
+      --accent-line: #ecd3a7;
+      --accent-text: #77430e;
+      --pass: #1f6a3f;
+      --pass-soft: #e8f5ea;
+      --pass-line: #c8e0cd;
+      --fail: #b42318;
+      --fail-soft: #fdeceb;
+      --fail-line: #f2c8c4;
+      --code-bg: #f0eadd;
+      --shadow: 0 1px 2px rgba(34, 29, 22, 0.04), 0 12px 30px rgba(34, 29, 22, 0.05);
     }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #0b1220;
-        --fg: #f9fafb;
-        --card: #111827;
-        --muted: #9ca3af;
-        --pass: #34d399;
-        --fail: #f87171;
-        --accent: #60a5fa;
-        --border: #374151;
-      }
+    * {
+      box-sizing: border-box;
+    }
+    html {
+      background: var(--paper);
     }
     body {
       margin: 0;
-      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-      background: var(--bg);
-      color: var(--fg);
-      line-height: 1.5;
+      color: var(--ink);
+      background:
+        radial-gradient(1100px 420px at 12% -12%, #fffaf0 0%, transparent 62%),
+        radial-gradient(900px 380px at 88% -8%, #f8ece0 0%, transparent 55%),
+        var(--paper);
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+      line-height: 1.58;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
     }
     main {
-      max-width: 960px;
+      max-width: 1040px;
       margin: 0 auto;
-      padding: 24px;
+      padding: 52px 24px 64px;
     }
     header {
-      margin-bottom: 24px;
+      margin: 0 0 36px;
+      padding-bottom: 28px;
+      border-bottom: 1px solid var(--line);
     }
-    h1, h2, h3 {
+    .eyebrow {
+      margin: 0 0 10px;
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.17em;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 0 0 18px;
+      color: var(--ink);
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+      font-size: clamp(36px, 5vw, 54px);
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.04;
+    }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 24px;
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .meta strong {
+      color: var(--ink);
+      font-weight: 700;
+      margin-right: 5px;
+    }
+    h2 {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+      font-size: 27px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      line-height: 1.15;
+    }
+    h3 {
       margin: 0 0 8px;
+      font-size: 16px;
+      font-weight: 750;
     }
     section {
-      margin-bottom: 32px;
+      margin: 0 0 38px;
+    }
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      margin: 0 0 16px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--line);
+    }
+    .count {
+      color: var(--muted);
+      background: #ece3d2;
+      border: 1px solid #e0d4bf;
+      border-radius: 999px;
+      padding: 2px 9px;
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .lede {
+      margin: 0 0 14px;
+      color: var(--muted);
+      font-size: 14px;
     }
     section.needs-you {
-      border-left: 4px solid var(--accent);
-      padding-left: 16px;
+      padding: 22px 24px 24px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-line);
+      border-left: 5px solid var(--accent);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+    }
+    section.needs-you .section-head {
+      border-bottom-color: var(--accent-line);
+    }
+    section.needs-you h2 {
+      color: var(--accent-text);
+    }
+    .needs-you ul {
+      margin: 0;
+      padding-left: 20px;
+    }
+    .needs-you li {
+      margin: 7px 0;
     }
     .metrics {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-      gap: 8px;
-      margin-bottom: 16px;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin: 0 0 16px;
     }
     .metric {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 12px;
+      padding: 16px 18px 14px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
     }
     .metric strong {
       display: block;
-      font-size: 20px;
-      color: var(--accent);
+      margin: 0 0 7px;
+      color: var(--ink);
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+      font-size: 29px;
+      font-weight: 600;
+      line-height: 1.05;
     }
     .metric span {
+      display: block;
       color: var(--muted);
-      font-size: 12px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      line-height: 1.4;
       text-transform: uppercase;
-      letter-spacing: .04em;
     }
     article {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 16px;
-      margin-bottom: 12px;
+      padding: 18px 20px 20px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      margin: 0 0 12px;
+    }
+    article p {
+      margin: 6px 0;
+      color: #3a342c;
+      font-size: 14px;
     }
     .oracles {
       display: grid;
-      gap: 4px;
-      margin-top: 12px;
+      gap: 6px;
+      margin-top: 14px;
     }
     .oracle {
       display: grid;
-      grid-template-columns: 130px 50px 1fr;
-      gap: 8px;
+      grid-template-columns: 132px 58px 1fr;
+      gap: 10px;
       align-items: center;
+      padding: 8px 11px;
+      border-radius: 9px;
+      background: #faf7f0;
+      border: 1px solid #eee6d8;
       font-size: 13px;
     }
-    .oracle.pass strong, .oracle.pass span:nth-child(2) {
+    .oracle span:nth-child(2) {
+      font-size: 11px;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+    }
+    .oracle.pass {
+      background: var(--pass-soft);
+      border-color: var(--pass-line);
+    }
+    .oracle.pass strong,
+    .oracle.pass span:nth-child(2) {
       color: var(--pass);
     }
-    .oracle.fail strong, .oracle.fail span:nth-child(2) {
+    .oracle.fail {
+      background: var(--fail-soft);
+      border-color: var(--fail-line);
+    }
+    .oracle.fail strong,
+    .oracle.fail span:nth-child(2) {
       color: var(--fail);
     }
     code {
-      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      padding: 1px 5px;
+      border: 1px solid #e2d9c8;
+      border-radius: 5px;
+      background: var(--code-bg);
+      color: #4d4335;
+      font-family: ui-monospace, SFMono-Regular, Consolas, "Cascadia Mono", monospace;
       font-size: 12px;
     }
+    a {
+      color: var(--accent);
+      text-decoration-color: var(--accent-line);
+      text-underline-offset: 3px;
+    }
     .empty {
+      margin: 0;
+      padding: 18px 20px;
+      border: 1px dashed var(--line);
+      border-radius: 12px;
+      background: var(--surface);
       color: var(--muted);
+      font-style: italic;
     }
     details {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 12px 16px;
-      margin-bottom: 12px;
+      padding: 14px 18px 16px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      margin: 0 0 12px;
     }
     summary {
       cursor: pointer;
-      font-weight: 600;
+      color: var(--ink);
+      font-size: 14px;
+      font-weight: 800;
     }
     details[open] summary {
-      margin-bottom: 12px;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--line);
     }
     .timeline {
-      list-style: none;
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
       align-items: center;
+      gap: 8px;
+      list-style: none;
+      margin: 12px 0 6px;
       padding: 0;
-      margin: 12px 0 4px;
     }
     .timeline .beat {
       width: 14px;
       height: 14px;
+      border: 2px solid var(--pass-line);
       border-radius: 50%;
       background: var(--pass);
-      border: 2px solid var(--border);
     }
     .timeline .crash {
       display: flex;
-      gap: 8px;
       align-items: center;
-      background: var(--card);
-      border: 1px solid var(--fail);
-      border-radius: 8px;
+      gap: 8px;
       padding: 6px 10px;
+      background: var(--fail-soft);
+      border: 1px solid var(--fail-line);
+      border-radius: 8px;
       font-size: 12px;
     }
     .timeline .crash::before {
       content: "\\2192";
       color: var(--fail);
-      font-weight: 700;
+      font-weight: 800;
     }
     .timeline .stop {
       color: var(--fail);
-      font-weight: 700;
+      font-weight: 800;
     }
     .timeline .resume {
       color: var(--pass);
-      font-weight: 700;
+      font-weight: 800;
     }
     .timeline .resume.pending {
       color: var(--muted);
@@ -453,27 +596,66 @@ export function renderHtmlReport(inputState: ShiftState): string {
     .timeline .step {
       color: var(--muted);
     }
+    @media (max-width: 640px) {
+      main {
+        padding: 32px 16px 44px;
+      }
+      .oracle {
+        grid-template-columns: 1fr;
+      }
+      .meta {
+        gap: 6px 16px;
+      }
+    }
+    @media print {
+      body {
+        background: #fff;
+      }
+      main {
+        max-width: none;
+        padding: 0;
+      }
+      .metric,
+      article,
+      details,
+      section.needs-you {
+        box-shadow: none;
+      }
+    }
   </style>
 </head>
 <body>
 <main>
   <header>
-    <h1>Sidecar Morning Report</h1>
-    <p>Shift <code>${escapeHtml(state.shiftId)}</code> · Repo <code>${escapeHtml(state.repoPath)}</code> · Model <code>${escapeHtml(state.model)}</code></p>
+    <p class="eyebrow">Sidecar · Overnight shift</p>
+    <h1>Morning Report</h1>
+    <p class="meta">
+      <span><strong>Shift</strong> <code>${escapeHtml(state.shiftId)}</code></span>
+      <span><strong>Repo</strong> <code>${escapeHtml(state.repoPath)}</code></span>
+      <span><strong>Model</strong> <code>${escapeHtml(state.model)}</code></span>
+    </p>
   </header>
   <section class="needs-you">
-    <h2>Needs You</h2>
-    <p>Ready for your review/merge, or decisions only you can make.</p>
+    <div class="section-head">
+      <h2>Needs You</h2>
+      <span class="count">${needsYou.length}</span>
+    </div>
+    <p class="lede">Ready for your review/merge, or decisions only you can make.</p>
     ${needsYouCards(state)}
   </section>
   <section>
-    <h2>Proven Fixes</h2>
+    <div class="section-head">
+      <h2>Proven Fixes</h2>
+      <span class="count">${proven}</span>
+    </div>
     ${fixedBranchCards(state)}
   </section>
   <section>
-    <h2>Shift at a Glance</h2>
+    <div class="section-head">
+      <h2>Shift at a Glance</h2>
+    </div>
     <div class="metrics" aria-label="Shift metrics">
-      <div class="metric"><strong>${proven}</strong><span>Proven</span></div>
+      <div class="metric"><strong>${proven}</strong><span>Proven fixes</span></div>
       <div class="metric"><strong>${quarantined}</strong><span>Quarantined</span></div>
       <div class="metric"><strong>${slopCaught}</strong><span>Slop caught</span></div>
       <div class="metric"><strong>${memoryHits}</strong><span>Memory hits</span></div>

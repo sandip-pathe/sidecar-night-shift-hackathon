@@ -90,8 +90,18 @@ describe("Tirion worker wrapper", () => {
       sonarToken: string;
       openaiKey: string;
     };
-    expect(parsed.args[0]).toBe("--prompt");
-    expect(parsed.args[1]).toBe(prompt);
+    expect(parsed.args).toEqual([
+      "--mode",
+      "build",
+      "--access",
+      "workspace",
+      "--prompt-permission-mode",
+      "fail-on-ask",
+      "--no-memory-auto-save",
+      "--ephemeral",
+      "--prompt",
+      prompt,
+    ]);
     expect(parsed.prompt).toBe(prompt);
     expect(parsed.sonarToken).toBe("missing");
     expect(parsed.openaiKey).toBe("test-openai-key");
@@ -127,6 +137,27 @@ describe("Tirion worker wrapper", () => {
     expect(result.status).toBe("timed_out");
     expect(result.timedOut).toBe(true);
     expect(result.durationMs).toBeGreaterThanOrEqual(80);
+  });
+
+  it("cancels a hung Tirion worker promptly when the shift stops", async () => {
+    const root = createTempRoot();
+    const fixturePath = writeFixture(root);
+    const controller = new AbortController();
+    const startedAt = Date.now();
+    setTimeout(() => controller.abort(), 60);
+    const result = await runTirionWorker({
+      repoPath: root,
+      prompt: "Trigger __HANG__",
+      binary: process.execPath,
+      argsPrefix: [fixturePath],
+      timeoutMs: 10_000,
+      signal: controller.signal,
+    });
+
+    expect(result.status).toBe("failed");
+    expect(result.timedOut).toBe(false);
+    expect(result.error).toContain("canceled");
+    expect(Date.now() - startedAt).toBeLessThan(5_000);
   });
 
   it("uses the CI-only API fallback and reports an unavailable worker without one", async () => {

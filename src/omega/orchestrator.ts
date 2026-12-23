@@ -943,6 +943,7 @@ async function runMechanicStep(input: {
         binary: options.tirionBin,
         timeoutMs: options.tirionTimeoutMs,
         workerMode,
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
         ...(workerMode === "api"
           ? {
               apiFallback: async (fallbackInput) =>

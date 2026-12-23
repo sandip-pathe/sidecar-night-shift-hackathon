@@ -8,7 +8,7 @@ import {
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runOvernightShift } from "../src/omega/overnight.js";
-import { formatLogDate } from "../src/omega/logger.js";
+import { formatLogDate, RunLogger } from "../src/omega/logger.js";
 import type { OmegaCrewRunResult } from "../src/omega/orchestrator.js";
 import { findLatestShiftDir } from "../src/report/index.js";
 import {
@@ -242,6 +242,46 @@ describe("continuous overnight runner and Morning Report", () => {
     });
 
     expect(seen).toEqual([["issue-1", "slop_detector"]]);
+  });
+
+  it("echoes live log lines and stops cleanly when the shift signal aborts", async () => {
+    const root = createTempRoot();
+    const runsDir = join(root, "runs");
+    const echoed: string[] = [];
+    const controller = new AbortController();
+    const logger = new RunLogger({
+      runsDir,
+      echo: (_level, message) => echoed.push(message),
+    });
+
+    const result = await runOvernightShift({
+      repoPath: "D:/target",
+      runsDir,
+      hours: 1,
+      intervalMin: 0,
+      maxCycles: 3,
+      sleep: noSleep,
+      logger,
+      signal: controller.signal,
+      cycleRunner: async (): Promise<OmegaCrewRunResult> => {
+        controller.abort();
+        return {
+          state: cycleState(1),
+          runDir: join(runsDir, "cycle"),
+          processedCount: 1,
+          markdownPath: join(runsDir, "cycle-report.md"),
+          htmlPath: join(runsDir, "cycle-report.html"),
+          checkpointPath: join(root, "cycle-checkpoint.json"),
+          logPaths: logger.paths,
+        };
+      },
+    });
+
+    expect(result.cyclesRun).toBe(1);
+    expect(result.stopReason).toBe("signal_aborted");
+    expect(echoed.some((line) => line.includes("OVERNIGHT_STARTED"))).toBe(true);
+    expect(echoed.some((line) => line.includes("SHIFT_SUMMARY"))).toBe(true);
+    expect(echoed.some((line) => line.includes("signal_aborted"))).toBe(true);
   });
 });
 
