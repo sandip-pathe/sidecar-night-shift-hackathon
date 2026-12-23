@@ -201,6 +201,7 @@ export function buildTirionPrompt(input: TirionPromptInput): string {
     "- Never add TODO/FIXME placeholders or mock/placeholder returns.",
     "- Preserve existing line endings (CRLF or LF) and UTF-8 encoding.",
     "- Keep existing behavior and public interfaces unless the issue requires a fix.",
+    "- Do not use npx on Windows; run local tools with node (for example node node_modules/vitest/vitest.mjs run <file>) or npm.cmd.",
     "",
     "PRIOR LESSONS",
     lessons,

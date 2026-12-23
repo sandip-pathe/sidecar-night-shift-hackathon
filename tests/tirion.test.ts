@@ -215,6 +215,7 @@ describe("Tirion worker wrapper", () => {
     expect(prompt).toContain("sidecar/slop-target-1");
     expect(prompt).toContain("Never add @ts-ignore");
     expect(prompt).toContain("Preserve existing line endings");
+    expect(prompt).toContain("Do not use npx on Windows");
     expect(prompt).toContain("src/target.ts");
     expect(prompt).toContain("[REDACTED]");
     expect(prompt).not.toContain("fw_secret_prompt_key");
