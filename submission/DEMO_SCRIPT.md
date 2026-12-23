@@ -131,8 +131,8 @@ Then open `runs/sidecar-<date>.log` or the JSONL and highlight the first `SHIFT_
 
 ## Recording checklist
 
-- [ ] SonarQube Cloud Quality Gate is **Passed** on `main` before recording the final run
-- [ ] `npm.cmd run sidecar -- init --repo .` has been run and `doctor` has no `✘` items
+- [x] SonarQube Cloud Quality Gate is **Passed** on `main` before recording the final run
+- [x] `npm.cmd run sidecar -- init --repo .` has been run and `doctor` has no `✘` items
 - [ ] `npm.cmd run sidecar -- run --repo . --dry-run` produces a non-empty queue
 - [ ] 6-hour run uses `--hours 6.5` and enough budget that time, not cost, stops it
 - [ ] `runs/sidecar-<date>.log`, `runs/sidecar-<date>.jsonl`, and `runs/README.md` are committed (note: `runs/*` is gitignored, so force-add or add an exception)
@@ -140,4 +140,4 @@ Then open `runs/sidecar-<date>.log` or the JSONL and highlight the first `SHIFT_
 - [ ] SonarQube gate page **and** the terminal `SONAR_GATE` line are both shown
 - [ ] At least one honest quarantine is shown if one happened; do not edit it out
 - [ ] Final video is under 3:00
-- [ ] Other AI coding tools used are listed in the README (hackathon rule)
+- [x] Other AI coding tools used are listed in the README (hackathon rule)

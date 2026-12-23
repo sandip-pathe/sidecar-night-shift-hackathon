@@ -7,18 +7,18 @@
 - [ ] Agents run on Omega and work unattended for at least 6 consecutive hours during the hackathon
 - [ ] Run log in `runs/` shows the unattended window and agent handoffs
 - [ ] Pull-the-plug test recorded: stop mid-job, restart, resume from the last saved step without repeating finished work
-- [ ] SonarQube Cloud project linked, with the quality gate **passing on `main`**
+- [x] SonarQube Cloud project linked, with the quality gate **passing on `main`**
 - [ ] Demo video is 3 minutes or less and shows Tirion building the project, the agents running, and the pull-the-plug test
 - [ ] Feedback form submitted for Tirion and Omega
-- [ ] Other AI coding tools used besides Tirion are listed in the README
+- [x] Other AI coding tools used besides Tirion are listed in the README
 
 ## Sidecar-specific readiness
 
-- [ ] `npm.cmd run check` passes
-- [ ] `npm.cmd run sidecar -- doctor --repo .` has no failing items
-- [ ] `npm.cmd run sidecar -- init --repo .` has created `.sidecar/config/`
-- [ ] SonarQube Cloud project `sidecar-night-shift-hackathon` is analyzed by Automatic Analysis and the gate is **Passed** on `main`
-- [ ] `.env` is gitignored and no secrets are committed
+- [x] `npm.cmd run check` passes
+- [x] `npm.cmd run sidecar -- doctor --repo .` has no failing items
+- [x] `npm.cmd run sidecar -- init --repo .` has created `.sidecar/config/`
+- [x] SonarQube Cloud project `sidecar-night-shift-hackathon` is analyzed by Automatic Analysis and the gate is **Passed** on `main`
+- [x] `.env` is gitignored and no secrets are committed
 - [ ] `runs/sidecar-<date>.log`, `runs/sidecar-<date>.jsonl`, and `runs/README.md` are committed (note: `runs/*` is gitignored by default)
 - [ ] Morning report committed or linked
 - [ ] SonarQube gate shown in the demo and recorded in `SONAR_GATE` log events

@@ -350,6 +350,13 @@ npm run check   # tsc --noEmit + eslint . + vitest
 
 Current suite: **37 test files, 205 tests passing** — covering git/commit guardrails, propose/parse loop, all five oracles, slop detector, policy, SonarQube client + quality gate, report models (MD/HTML), run state + crash resume, cli, onboarding, doctor, git init hook/MCP, benchmark, PR/CI fixer, MCP server, and Omega Scout integration.
 
+## AI tools used
+
+- **Tirion** — primary coding agent used to build Sidecar; also the default headless worker inside Sidecar.
+- **Omega** — multi-agent runtime behind Sidecar's Scout → Mechanic → Gatekeeper crew.
+- **Fireworks / Nexus** — model inference providers, not coding assistants.
+- No other AI coding assistants were used to build Sidecar.
+
 ## Contributing
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md). Good first contributions: language-specific oracle adapters (Python pytest/mypy/ruff discovery), extra slop rules with tests, report themes, and more benchmark fixtures.
