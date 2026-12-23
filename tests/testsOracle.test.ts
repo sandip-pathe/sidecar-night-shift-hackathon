@@ -7,18 +7,13 @@ import {
   runTestsOracle,
   snapshotFailingTests,
 } from "../src/oracles/tests.js";
-import { cleanupTempDir, createTempDir, writeRepoFile } from "./helpers.js";
+import { cleanupTempDir, createTempRepo, writeRepoFile } from "./helpers.js";
 
 const temporaryRepos: string[] = [];
 
 function createRepo(files: Record<string, string>): string {
-  const repoPath = createTempDir("sidecar-tests-oracle-");
+  const repoPath = createTempRepo("sidecar-tests-oracle-", files);
   temporaryRepos.push(repoPath);
-
-  for (const [relativePath, content] of Object.entries(files)) {
-    writeRepoFile(repoPath, relativePath, content);
-  }
-
   return repoPath;
 }
 

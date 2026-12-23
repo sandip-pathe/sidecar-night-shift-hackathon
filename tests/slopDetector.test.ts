@@ -4,18 +4,13 @@ import {
   collectSlopFindings,
   runSlopDetectorOracle,
 } from "../src/oracles/slopDetector.js";
-import { cleanupTempDir, createTempDir, writeRepoFile } from "./helpers.js";
+import { cleanupTempDir, createTempRepo, writeRepoFile } from "./helpers.js";
 
 const temporaryRepos: string[] = [];
 
 function createRepo(files: Record<string, string>): string {
-  const repoPath = createTempDir("sidecar-slop-");
+  const repoPath = createTempRepo("sidecar-slop-", files);
   temporaryRepos.push(repoPath);
-
-  for (const [relativePath, content] of Object.entries(files)) {
-    writeRepoFile(repoPath, relativePath, content);
-  }
-
   return repoPath;
 }
 
