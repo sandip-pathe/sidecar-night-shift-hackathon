@@ -12,7 +12,7 @@ Sidecar is the open-source, local-first alternative to hosted AI code-review bot
   <a href="https://www.npmjs.com/package/@sandip-pathe/sidecar"><img alt="npm version" src="https://img.shields.io/npm/v/@sandip-pathe/sidecar?color=0b1220"></a>
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-22c55e">
   <img alt="Node 22+" src="https://img.shields.io/badge/node-22%2B-339933">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-208%20passing-22c55e">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-227%20passing-22c55e">
   <a href="https://sandip-pathe.github.io/sidecar-night-shift-hackathon/"><img alt="Landing page" src="https://img.shields.io/badge/landing-page-38bdf8"></a>
 </p>
 
@@ -21,6 +21,8 @@ Sidecar is the open-source, local-first alternative to hosted AI code-review bot
 </p>
 
 > Abridged from a real `sidecar night` run on a temp repo: Scout queued 2 issues, Tirion fixed one, Gatekeeper ran all five oracles, and the commit landed on `sidecar/...` while `main` stayed untouched.
+
+**Demo video (3 min):** [Watch on YouTube](https://youtu.be/8Fk3KSc2yeE) — Tirion building the project, the agents at work overnight, and the pull-the-plug crash-resume test.
 
 ## Quickstart
 
@@ -143,7 +145,7 @@ Every shift writes a self-contained HTML report and Markdown handover ordered fo
 3. **Shift at a Glance** — compact metrics plus issue counts.
 4. **Details** (collapsed in HTML, omitted when empty) — rolled-back quarantine autopsy, slop caught before commit, flaky tests observed, and crash/recovery timeline with exact `STOPPED_AT` / `RESUMED_AT` timestamps.
 
-**[Open the live morning report snapshot](https://sandip-pathe.github.io/sidecar-night-shift-hackathon/partial-snapshot-cycle14/)** · **[Landing page](https://sandip-pathe.github.io/sidecar-night-shift-hackathon/)** · [Sample report](docs/sample-report.html)
+**[Open the real 6-hour overnight run's morning report](https://sandip-pathe.github.io/sidecar-night-shift-hackathon/morning-report/)** · [6-hour run log with crash-resume](runs/sidecar-2026-12-23.log) · **[Landing page](https://sandip-pathe.github.io/sidecar-night-shift-hackathon/)** · [Sample report](docs/sample-report.html)
 
 <details>
 <summary><strong>Full CLI reference</strong></summary>
